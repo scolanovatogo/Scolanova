@@ -768,11 +768,12 @@ function bulM2(C,p,D,k){
   const G=m=>/^(Français|Anglais|ECM|Histo|Allemand|Espagnol|Philosophie)/.test(m)?0:/^(Maths|PCT|SVT|Informatique)/.test(m)?1:2;
   const rows=D.mats.map((m,i)=>{const n=getN(r.id,m.matiere,p)||{},a=M.lines[i],f=v=>v===""||v==null?"":fmScore(nn(v));return{g:G(m.matiere),m,x:r.per[m.matiere],c:[abMat(a[0]),f(n.i1),f(n.i2),f(n.dv),a[2],a[3]==="—"?"":a[3],a[4],a[5],ordR(a[6]==="—"?"":a[6]),a[7]==="—"?"":a[7],a[8]]}});
   const perf=[0,1,2].map(g=>{let s=0,c=0;rows.filter(o=>o.g===g&&o.x.mo!=null).forEach(o=>{s+=o.x.mp;c+=+o.m.coef});return c?s/c:null});
-  const trims=PERS(C).slice(0,PERS(C).indexOf(p)+1).map(pp=>{const d=bulData(C,pp),x=d.rows.find(y=>y.id===r.id);return{l:pp,v:x.mg,rk:x.mg!=null?ord(d.rkG[r.id]):""}});
+  const trims=PERS(C).map((pp,jj)=>{if(jj>PERS(C).indexOf(p))return{l:pp,v:null,rk:""};const d=bulData(C,pp),x=d.rows.find(y=>y.id===r.id);return{l:pp,v:x.mg,rk:x.mg!=null?ord(d.rkG[r.id]):""}});
   const mg=(PERS(C).indexOf(p)===PERS(C).length-1?[...annAll(C).values()].map(a=>a.v):D.rows.map(x=>x.mg)).filter(x=>x!=null);   // dernière période : moyennes annuelles
   const ps=PERS(C),ix=ps.indexOf(p),all=ps.map(pp=>pp===p?r.mg:bulData(C,pp).rows.find(y=>y.id===r.id).mg).filter(v=>v!=null),ref=ix>=1&&ix===ps.length-1?(all.length?all.reduce((a,b)=>a+b,0)/all.length:null):r.mg,ml=[[12,"Tableau d’honneur"],[14,"Encouragements"],[15,"Félicitations"]].map(t=>ref!=null&&ref>=t[0]?t[1]:"---");
   if(ix>=1&&ix===ps.length-1&&ref!=null)M.trav=appr(ref);   // dernière période : appréciation de la moyenne annuelle
-  return{ml,M,rows,perf,trims,mx:mg.length?Math.max(...mg):null,mn:mg.length?Math.min(...mg):null,av:mg.length?mg.reduce((a,b)=>a+b,0)/mg.length:null,no:String(k+1).padStart(3,"0"),rk:M.rk?ord(M.rk.split("/")[0]):""};
+  const an=ix===ps.length-1?(annAll(C).get(r.id)||{}):{};
+  return{ml,M,rows,perf,trims,an,mx:mg.length?Math.max(...mg):null,mn:mg.length?Math.min(...mg):null,av:mg.length?mg.reduce((a,b)=>a+b,0)/mg.length:null,no:String(k+1).padStart(3,"0"),rk:M.rk?ord(M.rk.split("/")[0]):""};
 }
 const mp2=(rows,sp)=>{let o=[],g=-1;rows.forEach(r=>{if(g>=0&&r.g!==g)o.push(sp);g=r.g;o.push(r)});return o};
 function renderBulletin(){
@@ -796,7 +797,7 @@ function renderBulletin(){
   <div style="display:flex;justify-content:space-between;margin:10px 0"><span>Nom et Prénom(s) de l’élève : <u style="font-size:14px">${esc(e.nom.toUpperCase()+" "+e.prenom)}</u></span><span>N° d’ordre : ${B.no}</span></div>
   <table><thead><tr><th>MATIERES</th><th colspan="3">Diverses notes de classe sur 20</th><th>Moy de class sur 20</th><th>Comp sur 20</th><th>Coef</th><th>Moy définitive</th><th>Rang</th><th>Observat des prof</th><th>Noms des prof</th><th>Signature</th></tr></thead><tbody>${rows}<tr><td class="l">TOTAUX</td><td colspan="5"></td><td>${esc(M.tot[4])}</td><td>${esc(M.tot[5])}</td><td colspan="4"></td></tr></tbody></table>
   <div style="display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:8px;margin-top:8px">
-   <div>${B.trims.map(t=>`<div>Moy du ${esc(t.l)} <b>${fmScore(t.v)}</b> rang <b>${t.rk||",,,"}</b></div>`).join("")}</div>
+   <div>${B.trims.map(t=>`<div>Moy du ${esc(t.l)} <b>${t.v==null?",,,":fmScore(t.v)}</b> rang <b>${t.rk||",,,"}</b></div>`).join("")}<div>Moy annuelle <b>${B.an.v==null?",,,":fmScore(B.an.v)}</b> rang <b>${B.an.rk||",,,"}</b></div></div>
    <table><tr><td></td><td>Bilan</td><td>Appréciation</td></tr>${["Lettres","Sciences","Autres"].map((n,i)=>`<tr><td class="l">${n}</td><td>${fmScore(B.perf[i])}</td><td>${esc(ap(B.perf[i]))}</td></tr>`).join("")}</table>
    <div style="border:1px solid #000;padding:2px 6px;text-align:center">Mention du conseil de professeur<br><i>${B.ml.map(esc).join("<br>")}</i></div></div>
   <div style="margin:6px 0">En lettres : <u><i>${esc(enLettres(M.mg))}</i></u></div>
@@ -830,7 +831,7 @@ function bulPDF(C,p,all){
       styles:{font:"times",fontStyle:"bold",fontSize:fs,cellPadding:.5,lineColor:0,lineWidth:.2,textColor:0,halign:"center",valign:"middle"},headStyles:{fillColor:255,textColor:0,fontSize:7},
       columnStyles:{0:{cellWidth:22,halign:"left"},1:{cellWidth:11},2:{cellWidth:11},3:{cellWidth:11},4:{cellWidth:13},5:{cellWidth:13},6:{cellWidth:9},7:{cellWidth:15},8:{cellWidth:11},9:{cellWidth:21},10:{cellWidth:30,halign:"left"},11:{cellWidth:27}}});
     const y0=doc.lastAutoTable.finalY+4;
-    F(1,8);B.trims.forEach((t,i)=>{T("Moy du "+t.l,10,y0+4+i*5);T(fm(t.v),44,y0+4+i*5);T("rang "+(t.rk||",,,"),58,y0+4+i*5)});
+    F(1,8);B.trims.forEach((t,i)=>{T("Moy du "+t.l,10,y0+4+i*5);T(t.v==null?",,,":fm(t.v),44,y0+4+i*5);T("rang "+(t.rk||",,,"),58,y0+4+i*5)});{const i=B.trims.length;T("Moy annuelle",10,y0+4+i*5);T(B.an.v==null?",,,":fm(B.an.v),44,y0+4+i*5);T("rang "+(B.an.rk||",,,"),58,y0+4+i*5)}
     doc.rect(76,y0,64,21);F(1,8);T("Bilan",98,y0+4,{align:"center"});T("Appréciation",123,y0+4,{align:"center"});
     ["Lettres","Sciences","Autres"].forEach((nm,i)=>{F(1,8);T(nm,78,y0+8.5+i*4);T(fm(B.perf[i]),98,y0+8.5+i*4,{align:"center"});T(ap(B.perf[i]),123,y0+8.5+i*4,{align:"center"})});
     doc.rect(146,y0,52,21);F(1,8);T("Mention du conseil de",172,y0+5,{align:"center"});T("professeur",172,y0+9,{align:"center"});doc.setFont("times","bolditalic").setFontSize(7.5);B.ml.forEach((t,i)=>T(t,172,y0+13+i*3.2,{align:"center"}));
@@ -1635,8 +1636,8 @@ function bulSpec(B,C,p,E,ann,dc,d){
   // totaux
   cell(t,1,"Totaux",{h:"l"});cell(t,7,M.tot[4]);cell(t,8,M.tot[5]);for(let c=1;c<=12;c++)vl(c,t,t);vl(13,t,t);hl(t,1,12);hl(t+1,1,12);box(14,1,t,12,"m");
   // moyennes périodes
-  const T=B.trims.map(x=>({l:"Moy. "+x.l.replace(/trimestre/i,"Trimestre").replace(/semestre/i,"Semestre"),v:x.v,rk:x.rk})),AN=ann.get(M.r.id)||{};
-  T.concat(PERS(C).indexOf(p)===PERS(C).length-1?[{l:"Moy annuelle",v:AN.v,rk:AN.rk,a:1}]:[]).forEach((x,i)=>{const r=t+2+(x.a?T.length:i);cell(r,1,x.l,{cs:2,s:x.a?9:8,h:"l"});cell(r,3,x.v==null?",,,":fmScore(x.v),{s:10,h:"r"});cell(r,4,"Rang",{s:9,h:"l"});cell(r,5,x.rk||",,,",{s:10,h:"l"})});
+  const T=B.trims.map(x=>({l:"Moy. "+x.l.replace(/trimestre/i,"Trimestre").replace(/semestre/i,"Semestre"),v:x.v,rk:x.rk})),AN=PERS(C).indexOf(p)===PERS(C).length-1?(ann.get(M.r.id)||{}):{};
+  T.concat([{l:"Moy annuelle",v:AN.v,rk:AN.rk,a:1}]).forEach((x,i)=>{const r=t+2+(x.a?T.length:i);cell(r,1,x.l,{cs:2,s:x.a?9:8,h:"l"});cell(r,3,x.v==null?",,,":fmScore(x.v),{s:10,h:"r"});cell(r,4,"Rang",{s:9,h:"l"});cell(r,5,x.rk||",,,",{s:10,h:"l"})});
   box(t+2,1,t+5,5,"m");
   cell(t+2,6,"Performances de l’élève",{cs:5,s:10,i:1});["Lettres","Sciences","Autres"].forEach((n,i)=>{cell(t+3+i,6,n,{cs:2,h:"l"});cell(t+3+i,8,B.perf[i]==null?"":fmScore(B.perf[i]),{});cell(t+3+i,9,ap(B.perf[i]),{cs:2,s:10,h:"l"})});box(t+2,6,t+5,10,"m");
   cell(t+2,11,"Mention du conseil de professeurs",{rs:2,cs:2,s:9,w:1});B.ml.forEach((m,i)=>cell(t+4+i,11,m,{cs:2,s:10,i:1}));box(t+2,11,t+6,12,"m");
