@@ -1369,13 +1369,14 @@ async function dsRun(dir){
   dsBusy=true;dsErr="";
   try{
     const r=await fetch(dsUrl("dbm"));if(!r.ok)throw new Error(r.status);const meta=await r.json();
-    const S=dsGet(),empty=!(db.classes.length||db.eleves.length||db.profs.length||db.notes.length),newer=!!(meta&&meta.t>S.base);
+    const S=dsGet(),empty=!(db.classes.length||db.eleves.length||db.profs.length||db.notes.length),newer=!!(meta&&meta.t>S.base),srvSansEleves=!!(meta&&meta.n&&!meta.n.e&&db.eleves.length);
     if(dir==="pull"){if(!meta)throw new Error("vide");await dsPull(meta)}
     else if(dir==="push")await dsPush(meta);
     else if(newer){
-      if(empty||(S.base&&!S.dirty))await dsPull(meta);
+      if(empty||(S.base&&!S.dirty&&!srvSansEleves))await dsPull(meta);
       else if(!dsAsked){dsAsked=true;const c=await dsChoice(meta);if(c==="keep")await dsPush(meta);else if(c==="server"){dsBackup();await dsPull(meta)}}
-    }else if(S.dirty||(!meta&&!empty&&!S.base))await dsPush(meta);
+    }else if(!meta&&!empty){await dsPush(meta);netBar("ok","✅ Le serveur était vide : vos données y ont été envoyées automatiquement.")}
+    else if(meta&&S.dirty)await dsPush(meta);
     else{S.last=Date.now();dsSet(S)}
   }catch(e){const c=String(e&&e.message||"");dsErr=/^(401|403)$/.test(c)?"le serveur a refusé l’accès (règles de la base à vérifier)":c==="vide"?"aucune donnée sur le serveur":"échec de la synchronisation, nouvel essai automatique"}
   dsBusy=false;netBar()}
@@ -2093,7 +2094,7 @@ prepLogo();
   const expMsg=x=>{const l=get();return l&&l.ty==="essai"?"Votre essai gratuit s’est terminé le "+fd(x)+". Contactez votre fournisseur ScolaNova pour obtenir votre licence : vos données restent conservées.":"Votre licence a expiré le "+fd(x)+". Contactez votre fournisseur ScolaNova pour la renouveler : vos données restent conservées."};
   const ok=()=>{const l=get();return !!(l&&l.id&&l.k)&&!expired()};
   /* Signature du développeur (ECDSA P-256) : seule une licence signée est une vraie licence. La clé publique est intégrée par le générateur d’accès. Tant qu’elle est absente (null), l’ancien comportement est conservé. */
-  const LIC_PUB=/*LICPUB*/{"kty":"EC","crv":"P-256","x":"gaE8utHQDXhVszZ0t-AmCDGRyJeSD9GPBjbz0x6ZNeI","y":"aQE7L5NRaEpt06RIlr2mOy3Ac1qIWriPaRHtGAIuxiQ"}/*LICPUB-END*/;
+  const LIC_PUB=/*LICPUB*/{"kty":"EC","crv":"P-256","x":"wpIof8yOAje0lpcfwgLuFvsm_UT_dxQ9aLdd4nZvuM4","y":"yVaupKPn8ZN68T_uW3PgdYh3aATU2kXGffOJYa2DAOY"}/*LICPUB-END*/;
   let signedOK=false;
   const isTrial=()=>{const l=get();if(!l||expired())return false;if(l.ty==="essai")return true;if(!LIC_PUB)return false;return signedOK!==true};
   const normPwd=p=>String(p||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
@@ -2259,7 +2260,7 @@ function genPwd(){const A="ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz2345678
   async function check(){
     const l=get();if(!l||!DB_URL||!navigator.onLine)return;
     try{const r=await lic(l.id);if(!r.ok)return;const d=await r.json();
-      if(!d||d.actif===false||d.h!==l.hh){localStorage.removeItem(KEY);drawBar();show("Votre accès n’est plus valide (désactivé ou renouvelé). Saisissez vos nouveaux identifiants ou contactez votre fournisseur.");return}
+      if(!d||d.actif===false||d.h!==l.hh){localStorage.removeItem(KEY);drawBar();show(!d&&l.ty==="essai"?"Votre essai n’est plus enregistré sur le serveur. Vos données restent sur cet appareil : ne les effacez pas. Touchez « Créer un compte gratuitement » pour les synchroniser à nouveau.":"Votre accès n’est plus valide (désactivé ou renouvelé). Saisissez vos nouveaux identifiants ou contactez votre fournisseur.");return}
       const sg=typeof d.sig==="string"&&d.sig.length<=200?d.sig:"";if((l.sg||"")!==sg){l.sg=sg;localStorage.setItem(KEY,JSON.stringify(l))}await verifySig();
       const xp=expOf(d);if((l.x||0)!==xp||(l.ty||"")!==(d.type||"")){l.x=xp;l.ty=d.type||"";localStorage.setItem(KEY,JSON.stringify(l))}if(xp&&Date.now()>xp){drawBar();show(expMsg(xp));return}
       const nn=d.nom?String(d.nom).trim():"";if(nn&&nn!==l.nom){l.nom=nn;localStorage.setItem(KEY,JSON.stringify(l))}
@@ -2302,7 +2303,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-11-01-exam";
+var SN_BUILD="2026-11-26-sync";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
