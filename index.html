@@ -371,7 +371,7 @@ ENT.notes={h:"Notes",lead:"Notes par classe, période et matière : les moyennes
 function render(){
   $("#tools").className=tab==="eleves"?"tools students-tools":"tools";
   {const bk=$("#back");if(bk)bk.hidden=ENS||tab==="menu"}
-  const E=ENT[tab],need=E.need();$("#list").className="list";$("#h").textContent=E.h;$("#lead").textContent=E.lead;
+  const E=ENT[tab],need=E.need();$("#list").className="list";$("#h").textContent=E.h+(ENS&&db.etab&&db.etab.nom?" · "+db.etab.nom:"");$("#lead").textContent=E.lead;
   $("#nav").innerHTML=ENS?ORDER.map((k,i)=>`<button role="tab" data-t="${k}" aria-selected="${k===tab}"><b>${i+1}</b>${ENT[k].h}${db[k]?" ("+db[k].length+")":""}</button>`).join(""):(tab==="menu"?"":'<button role="tab" data-t="menu" aria-selected="false"><b>☰</b>Menu</button>');$("#nav").style.display=(!ENS&&tab==="menu")?"none":"";
   if(tab==="menu"||tab==="listes"||tab==="accueil"||tab==="notes"||tab==="bulletin"||tab==="stats"||tab==="examen"||tab==="emploi"){$("#add").style.display="none";return tab==="menu"?renderMenu():tab==="listes"?renderListes():tab==="emploi"?renderEmploi():tab==="examen"?(ENS?renderExamENS():renderExamen()):tab==="accueil"?renderAccueil():tab==="notes"?renderNotes():tab==="stats"?renderStats():renderBulletin()}
   $("#tools").innerHTML=tab==="eleves"?`<input id="q" type="search" placeholder="Nom, prénom ou matricule" value="${esc(q)}"><select id="fc" aria-label="Classe"><option value="">Toutes</option>${cls().map(c=>`<option ${c===fc?"selected":""}>${esc(c)}</option>`).join("")}</select><button class="btnline" id="paste">Coller une liste</button><button class="btnline" id="abd">Déclarer un abandon</button><button class="btnline" id="arb">${showArch?"Masquer les archives":"Archives ("+(db.archives||[]).length+")"}</button>`:"";
@@ -521,7 +521,7 @@ function renderNotes(){if(ENS&&ensSt)$("#lead").textContent=ensSt;
   if(!ps.includes(nst.p))nst.p="";if(!ms.includes(nst.m))nst.m="";
   const pf=C&&nst.m?db.profs.find(p=>p.ens.includes(nst.m+"|"+nst.c)):null;
   const on="background:var(--accent);color:var(--on-accent)";
-  $("#tools").innerHTML=`<div class="ntools">${sel("nc",cls(),nst.c,"Classe…")}${sel("np",ps,nst.p,"Période…")}${nst.v==="s"?sel("nm",ms,nst.m,"Matière…")+`<input disabled aria-label="Professeur" placeholder="Professeur (automatique)" value="${esc(pf?pf.nom:(C&&nst.m?"Aucun professeur affecté à cette matière":""))}">`:""}<div class="nbtn"><button class="btnline" id="vs" style="${nst.v==="s"?on:""}">Saisie</button><button class="btnline" id="vm" style="${nst.v==="m"?on:""}">Moyennes et rangs</button></div>${nst.v==="s"&&C&&nst.p&&nst.m&&(!ENS||ensOK(pf))?`<button class="btnline" id="nimp">Importer des notes (Excel)</button>${ENS?`<button class="btnline" id="nfr">Ma fiche de relevé (PDF)</button>`:""}`:""}</div>`;
+  $("#tools").innerHTML=`<div class="ntools">${sel("nc",cls(),nst.c,"Classe…")}${sel("np",ps,nst.p,"Période…")}${nst.v==="s"?sel("nm",ms,nst.m,"Matière…")+`<input disabled aria-label="Professeur" placeholder="Professeur (automatique)" value="${esc(pf?pf.nom:(C&&nst.m?"Aucun professeur affecté à cette matière":""))}">`:""}<div class="nbtn"><button class="btnline" id="vs" style="${nst.v==="s"?on:""}">Saisie</button><button class="btnline" id="vm" style="${nst.v==="m"?on:""}">Moyennes et rangs</button></div>${nst.v==="s"&&C&&nst.p&&nst.m&&(ENS?ensOK(pf):admOK(pf))?`<button class="btnline" id="nimp">Importer des notes (Excel)</button>${ENS?`<button class="btnline" id="nfr">Ma fiche de relevé (PDF)</button>`:""}`:""}</div>`;
   $("#nc").onchange=e=>{const v=e.target.value;commitNotes(()=>{nst.c=v;nst.i=0;render()})};$("#np").onchange=e=>{const v=e.target.value;commitNotes(()=>{nst.p=v;nst.i=0;render()})};
   if($("#nm"))$("#nm").onchange=e=>{const v=e.target.value;commitNotes(()=>{nst.m=v;nst.i=0;render()})};
   if($("#nimp"))$("#nimp").onclick=()=>commitNotes(openNImp);
@@ -531,6 +531,7 @@ function renderNotes(){if(ENS&&ensSt)$("#lead").textContent=ensSt;
   if(!db.classes.length||!db.matieres.length||!db.eleves.length){L.innerHTML=`<li class="hint">${ENS?(ensErr?ensErr+" ":"")+"Les listes de l’établissement ne sont pas encore disponibles. Rechargez la page dans un instant ; si le message reste, demandez à l’administration de renvoyer le lien.":"Créez d’abord les classes, les matières et les élèves."}</li>`;return}
   if(!C||!nst.p||(nst.v==="s"&&!nst.m)){L.innerHTML=`<li class="hint">Choisissez la classe, la période${nst.v==="s"?" et la matière":""}.</li>`;return}
   if(ENS&&nst.v==="s"){const g=ensGate(pf);if(g){L.innerHTML=g;ensGateBind(pf);return}}
+  if(!ENS&&nst.v==="s"&&pf){const g=admGate(pf);if(g){L.innerHTML=g;admGateBind(pf);return}admT[pf.id]=Date.now()+6e5}
   const els=db.eleves.filter(e=>e.classe===C.classe).sort(ENT.eleves.sort);
   if(!els.length){L.innerHTML=`<li class="hint">Aucun élève dans cette classe.</li>`;return}
   if(nst.v==="s"){
@@ -1480,32 +1481,59 @@ function openPaste(...a){if(ENS||tab!=="eleves"||!window.adminCodeAsk)return ope
 const shaHex=async t=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,"0")).join("");
 const genCode=()=>String(1000+crypto.getRandomValues(new Uint32Array(1))[0]%9000);
 function ensureCodes(){let c=0;(db.profs||[]).forEach(q=>{if(!q.code){q.code=genCode();c=1}});return c}
-const EAK="scolanova-ens-auth",EAT="scolanova-ens-essais";
-const ensAuth=()=>{try{return JSON.parse(localStorage.getItem(EAK)||"null")}catch(e){return null}};
-const ensOK=pf=>{const A=ensAuth();return !!(pf&&A&&A.pid===pf.id)};
-window.ensAuthOK=()=>!!ensAuth();
-window.ensActivated=async()=>{try{const A=ensAuth();if(!A||!A.pending)return;A.pending=0;localStorage.setItem(EAK,JSON.stringify(A));try{await syPatch("act",{[A.pid]:{c:A.c,t:Date.now()}})}catch(e){}}catch(e){}};
+const EAT="scolanova-ens-essais",ENK="scolanova-ens-auth",UB=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const PBK=async(pw,salt)=>{const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveBits"]);return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt,iterations:200000},k,256))))};
+const tokNow=()=>{try{return String(TOK).slice(0,80)}catch(e){return ""}};
+/* appareil enseignant : plusieurs professeurs peuvent l'utiliser, chacun avec son code enseignant puis son code de sécurité */
+function enG(){let o=null;try{o=JSON.parse(localStorage.getItem(ENK)||"null")}catch(e){}if(!o||!o.u||o.t!==tokNow())o={t:tokNow(),n:"",u:{}};return o}
+const enS=o=>{try{localStorage.setItem(ENK,JSON.stringify(o))}catch(e){}};
+let enCur=null,enLast=Date.now(),enInit=0;
+const ensOK=pf=>!!pf&&enCur===pf.id;
+const admT={},admOK=pf=>!pf||admT[pf.id]>Date.now();
+const limite=()=>{let T={n:0,t:0};try{T=JSON.parse(localStorage.getItem(EAT)||"")||T}catch(x){}if(T.n>=5&&Date.now()-T.t>=9e5)T={n:0,t:0};return T};
+const bloque=()=>{const T=limite();return T.n>=5&&Date.now()-T.t<9e5},rate=()=>{const T=limite();T.n++;T.t=Date.now();try{localStorage.setItem(EAT,JSON.stringify(T))}catch(x){}},clr=()=>{try{localStorage.removeItem(EAT)}catch(x){}};
 window.newCode=id=>{const q=db.profs.find(x=>x.id===id);if(!q)return"";q.code=genCode();save();return q.code};
+const CARD=(pf,t,inp)=>'<li class="bul" style="padding:14px 16px"><b>Professeur : '+esc(pf.nom)+'</b><div class="s">'+t+'</div><div style="display:grid;gap:8px;margin:8px 0">'+inp+'</div><div id="ec_e" role="alert" style="color:#b3261e;min-height:18px;font-size:14px"></div><button type="button" class="btnline" id="ec_ok">Valider</button></li>';
 function ensGate(pf){
   if(!pf)return '<li class="hint">Aucun professeur n’est affecté à cette matière dans cette classe : la saisie est bloquée. Prévenez l’administration.</li>';
   if(ensOK(pf))return "";
-  if(ensAuth())return '<li class="hint">Cette matière est affectée à '+esc(pf.nom)+'. Cet appareil est réservé à un autre professeur : la saisie est bloquée.</li>';
+  if(enG().u[pf.id])return CARD(pf,"Saisissez votre code de sécurité.",'<input id="ec_c" type="password" autocomplete="current-password" placeholder="Code de sécurité">');
   if(!pf.cd)return '<li class="hint">Les codes enseignants ne sont pas encore disponibles. Demandez à l’administration de renvoyer les listes aux enseignants.</li>';
-  return '<li class="bul" style="padding:14px 16px"><b>Professeur : '+esc(pf.nom)+'</b><div class="s">Saisissez votre code enseignant, remis par l’administration.</div><input id="ec_c" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Code enseignant" style="margin:8px 0"><div id="ec_e" role="alert" style="color:#b3261e;min-height:18px;font-size:14px"></div><button type="button" class="btnline" id="ec_ok">Valider</button></li>'}
-function ensGateBind(pf){const b=$("#ec_ok");if(!b)return;const e=t=>{$("#ec_e").textContent=t};
-  const go=async()=>{let T={n:0,t:0};try{T=JSON.parse(localStorage.getItem(EAT)||"")||T}catch(x){}
-    if(T.n>=5&&Date.now()-T.t<9e5)return e("Trop d’essais. Réessayez dans 15 minutes.");if(T.n>=5)T={n:0,t:0};
-    const v=$("#ec_c").value.trim();if(!v)return e("Saisissez votre code.");
-    if(await shaHex(pf.id+"|"+v)!==pf.cd){T.n++;T.t=Date.now();try{localStorage.setItem(EAT,JSON.stringify(T))}catch(x){}return e("Code incorrect.")}
+  return CARD(pf,"Première utilisation : saisissez votre code enseignant (remis par l’administration), puis créez votre code de sécurité.",'<input id="ec_c" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Code enseignant"><input id="ec_n" type="password" autocomplete="new-password" placeholder="Créez votre code de sécurité (4 caractères minimum)"><input id="ec_m" type="password" autocomplete="new-password" placeholder="Confirmez le code de sécurité">')}
+function ensGateBind(pf){const b=$("#ec_ok");if(!b)return;const e=t=>{$("#ec_e").textContent=t},o=enG(),known=!!o.u[pf.id];
+  const go=async()=>{if(bloque())return e("Trop d’essais. Réessayez dans 15 minutes.");
+    const raw=$("#ec_c").value,v=raw.trim();if(!v)return e("Saisissez votre code.");
+    if(known){const u=o.u[pf.id];if(await PBK(raw,UB(u.s))!==u.h){rate();return e("Code de sécurité incorrect.")}clr();enCur=pf.id;enLast=Date.now();render();return}
+    const n1=$("#ec_n").value,n2=$("#ec_m").value;
+    if(await shaHex(pf.id+"|"+v)!==pf.cd){rate();return e("Code enseignant incorrect.")}
+    if(n1.length<4)return e("Code de sécurité : 4 caractères minimum.");if(n1!==n2)return e("Les deux codes de sécurité sont différents.");
     let a=null;try{a=await syGet("act/"+pf.id)}catch(x){}
-    if(a&&a.c===pf.cd)return e("Ce code a déjà été utilisé. Demandez un nouveau code à l’administration.");
-    try{localStorage.setItem(EAK,JSON.stringify({pid:pf.id,c:pf.cd,pending:1}));localStorage.removeItem(EAT)}catch(x){}
-    try{if(localStorage.getItem("scolanova-verrou-ens"))window.ensActivated()}catch(x){}
-    render();setTimeout(()=>{try{window.verrouTick&&window.verrouTick()}catch(x){}},50)};
+    const nb=a&&a.c===pf.cd?(a.n||1):0;
+    if(nb>=3)return e("Ce code est déjà activé sur 3 appareils. Demandez un nouveau code à l’administration.");
+    const s=crypto.getRandomValues(new Uint8Array(16)),o2=enG();o2.n=(db.etab&&db.etab.nom)||"";o2.u[pf.id]={nm:pf.nom,s:btoa(String.fromCharCode(...s)),h:await PBK(n1,s)};enS(o2);clr();enCur=pf.id;enLast=Date.now();
+    try{await syPatch("act",{[pf.id]:{c:pf.cd,n:nb+1,t:Date.now()}})}catch(x){}
+    render()};
+  b.onclick=go;document.querySelectorAll("#list input").forEach(i=>{i.onkeydown=ev=>{if(ev.key==="Enter")go()}})}
+/* administration : la saisie des notes d'un professeur demande son code enseignant (ou le code administrateur) */
+function admGate(pf){if(admOK(pf))return "";return CARD(pf,"Pour saisir les notes de ce professeur, saisissez son code enseignant (ou le code administrateur).",'<input id="ec_c" type="password" autocomplete="off" placeholder="Code">')}
+function admGateBind(pf){const b=$("#ec_ok");if(!b)return;const e=t=>{$("#ec_e").textContent=t};
+  const go=async()=>{if(bloque())return e("Trop d’essais. Réessayez dans 15 minutes.");const v=$("#ec_c").value;if(!v)return e("Saisissez le code.");
+    let ok=String(pf.code||"")!==""&&v.trim()===String(pf.code);if(!ok&&window.adminCodeVerify)ok=await window.adminCodeVerify(v);
+    if(!ok){rate();return e("Code incorrect.")}clr();admT[pf.id]=Date.now()+6e5;render()};
   b.onclick=go;$("#ec_c").onkeydown=ev=>{if(ev.key==="Enter")go()}}
+/* verrouillage de l'appareil enseignant après 5 minutes d'inactivité ou à la réouverture */
+function ensLock(){const o=enG(),ids=Object.keys(o.u);if(!ids.length||document.getElementById("elock"))return;enCur=null;
+  const w=document.createElement("div");w.id="elock";w.style.cssText="position:fixed;inset:0;z-index:300;background:var(--bg,#fff);display:flex;align-items:center;justify-content:center;padding:20px";
+  w.innerHTML='<div class="lbox" style="width:min(100%,380px)"><h2 style="margin:0 0 6px">Application verrouillée</h2><div id="el_n" style="margin:0 0 12px;font-weight:700">'+esc(o.n||(db.etab&&db.etab.nom)||"")+'</div><label>Professeur</label><select id="el_p" style="width:100%;margin:4px 0 10px">'+ids.map(i=>'<option value="'+esc(i)+'">'+esc(o.u[i].nm)+'</option>').join("")+'</select><label>Code de sécurité</label><input id="el_c" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box;margin:4px 0 10px"><div id="el_e" role="alert" style="color:#b3261e;min-height:18px;font-size:14px"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="el_ok">Déverrouiller</button><button type="button" class="btnline" id="el_o">Autre professeur</button></div></div>';
+  document.body.appendChild(w);const e=t=>{w.querySelector("#el_e").textContent=t};
+  const go=async()=>{if(bloque())return e("Trop d’essais. Réessayez dans 15 minutes.");const id=w.querySelector("#el_p").value,u=o.u[id];if(!u)return;
+    if(await PBK(w.querySelector("#el_c").value,UB(u.s))!==u.h){rate();return e("Code de sécurité incorrect.")}clr();enCur=+id||id;enLast=Date.now();w.remove();render()};
+  w.querySelector("#el_ok").onclick=go;w.querySelector("#el_c").onkeydown=ev=>{if(ev.key==="Enter")go()};w.querySelector("#el_o").onclick=()=>{enCur=null;enLast=Date.now();w.remove()};w.querySelector("#el_c").focus()}
+if(ENS){["pointerdown","keydown","touchstart","scroll"].forEach(t=>document.addEventListener(t,()=>{if(enCur)enLast=Date.now()},{passive:true,capture:true}));
+  setInterval(()=>{try{if(!Object.keys(enG().u).length)return;if(!enInit){enInit=1;ensLock();return}if(enCur&&Date.now()-enLast>3e5){ensLock();render()}}catch(e){}},3000);setTimeout(()=>{try{if(!enInit&&Object.keys(enG().u).length){enInit=1;ensLock()}}catch(e){}},600)}
 function printCodes(){ensureCodes();save();const w=window.open("","_blank");if(!w){alert("Autorisez l’ouverture de fenêtres pour afficher les codes.");return}
   const P=[...db.profs].sort((a,b)=>a.nom.localeCompare(b.nom));
-  w.document.write('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codes des enseignants</title><style>body{font:16px system-ui;margin:16px}.c{border:1px dashed #666;border-radius:8px;padding:12px;margin:0 0 10px;break-inside:avoid}.k{font:700 28px monospace;letter-spacing:4px}.n{font-size:13px;color:#555}button{font:inherit;padding:6px 10px;margin:4px 6px 0 0}@media print{.np{display:none}}</style><div class="np"><b>Codes des enseignants</b><br>Remettez chaque code en main propre ou par appel. Après un « Nouveau code », touchez « Envoyer les listes aux enseignants » dans le logiciel.<br><button onclick="try{opener&&opener.focus()}catch(e){}window.close();setTimeout(function(){history.back()},300)">← Retour</button><button onclick="print()">Imprimer</button></div>'+P.map(q=>'<div class="c"><div class="n">'+esc(db.etab.nom||"")+'</div><b>'+esc(q.nom)+'</b><div>Code enseignant : <span class="k" id="k'+q.id+'">'+esc(q.code)+'</span></div><div class="n">Ce code sert une seule fois pour activer votre saisie des notes. Ne le partagez pas.</div><button class="np" onclick="document.getElementById(\'k'+q.id+'\').textContent=opener.newCode('+q.id+')">Nouveau code</button></div>').join(""));w.document.close()}
+  w.document.write('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codes des enseignants</title><style>body{font:16px system-ui;margin:16px}.c{border:1px dashed #666;border-radius:8px;padding:12px;margin:0 0 10px;break-inside:avoid}.k{font:700 28px monospace;letter-spacing:4px}.n{font-size:13px;color:#555}button{font:inherit;padding:6px 10px;margin:4px 6px 0 0}@media print{.np{display:none}}</style><div class="np"><b>Codes des enseignants</b><br>Remettez chaque code en main propre ou par appel. Après un « Nouveau code », touchez « Envoyer les listes aux enseignants » dans le logiciel.<br><button onclick="try{opener&&opener.focus()}catch(e){}window.close();setTimeout(function(){history.back()},300)">← Retour</button><button onclick="print()">Imprimer</button></div>'+P.map(q=>'<div class="c"><div class="n">'+esc(db.etab.nom||"")+'</div><b>'+esc(q.nom)+'</b><div>Code enseignant : <span class="k" id="k'+q.id+'">'+esc(q.code)+'</span></div><div class="n">Ce code sert à activer votre saisie des notes sur vos appareils (3 au maximum). Ne le partagez pas.</div><button class="np" onclick="document.getElementById(\'k'+q.id+'\').textContent=opener.newCode('+q.id+')">Nouveau code</button></div>').join(""));w.document.close()}
 async function syncRef(){if(ensureCodes())save();const cds=await Promise.all(db.profs.map(q=>shaHex(q.id+"|"+q.code)));return syPut("ref",{etab:{nom:db.etab.nom},classes:db.classes.map(c=>({id:c.id,classe:c.classe,niveau:c.niveau,cycle:c.cycle})),matieres:db.matieres.map(x=>({id:x.id,matiere:x.matiere,niveau:x.niveau,coef:x.coef,vol:x.vol})),eleves:db.eleves.map(e=>({id:e.id,nom:e.nom,prenom:e.prenom,sexe:e.sexe,classe:e.classe})),profs:db.profs.map((q,i)=>({id:q.id,nom:q.nom,fam:q.fam,pre:q.pre,ens:q.ens||[],titulaire:q.titulaire||"",cd:cds[i]})),exams:refExams(),t:Date.now()})}
 function autoRef(){markDirty();clearTimeout(refT);refT=setTimeout(flushRef,1500)}
 const ensMsg=t=>{ensSt=t;const l=$("#lead");if(l)l.textContent=t};
@@ -1515,7 +1543,7 @@ function ensPush(){if(ensExpired)return;markDirty();clearTimeout(ensT);ensT=setT
     }catch(e){netBar();ensMsg("Impossible de vérifier le lien ou d’envoyer les notes. Vérifiez la connexion ; aucune note n’a été envoyée.")}},500)}
 async function ensLoad(){ensBusy=true;try{
   if(!(await ensLinkIsCurrent())){ensExpired=true;ensErr="Lien expiré ou remplacé : la période de saisie est terminée, ou l’administration a généré un nouveau lien. Demandez le lien actuel.";ensMsg(ensErr);ensBusy=false;render();return}
-  const d=await syGet("ref");if(d){db.classes=d.classes||[];db.matieres=d.matieres||[];db.eleves=d.eleves||[];db.profs=d.profs||[];db.etab=Object.assign(etabDef(),d.etab||{});db.xref=Array.isArray(d.exams)?d.exams:[];ORDER.splice(0,ORDER.length,"notes",...(db.xref.length?["examen"]:[]))}save()}catch(e){{const mm=String((e&&e.message)||"");ensErr=/^(clair|ancien)$/.test(mm)?"Données non chiffrées refusées pour votre sécurité. Demandez un nouveau lien à l’administration.":/absente|invalide/.test(mm)?"Lien incomplet : demandez à l’administration de vous renvoyer le lien complet.":"Impossible de charger les listes ("+(mm||"connexion")+").";}ensMsg(ensErr)}ensBusy=false;render()}
+  const d=await syGet("ref");if(d){db.classes=d.classes||[];db.matieres=d.matieres||[];db.eleves=d.eleves||[];db.profs=d.profs||[];db.etab=Object.assign(etabDef(),d.etab||{});try{const o=enG();if(Object.keys(o.u).length&&db.etab.nom){if(o.n!==db.etab.nom){o.n=db.etab.nom;enS(o)}const el=document.getElementById("el_n");if(el)el.textContent=db.etab.nom}}catch(e){}db.xref=Array.isArray(d.exams)?d.exams:[];ORDER.splice(0,ORDER.length,"notes",...(db.xref.length?["examen"]:[]))}save()}catch(e){{const mm=String((e&&e.message)||"");ensErr=/^(clair|ancien)$/.test(mm)?"Données non chiffrées refusées pour votre sécurité. Demandez un nouveau lien à l’administration.":/absente|invalide/.test(mm)?"Lien incomplet : demandez à l’administration de vous renvoyer le lien complet.":"Impossible de charger les listes ("+(mm||"connexion")+").";}ensMsg(ensErr)}ensBusy=false;render()}
 function renderSync(L){
   const S=db.sync=db.sync||{url:DB_URL,key:""};if(DB_URL)S.url=DB_URL;
   if(!ENS)renderDbSync(L);
@@ -2423,7 +2451,7 @@ async function ask(){
   q("#vf").onclick=async()=>{if(ens())return e("Demandez un nouveau lien à l’administration de l’établissement.");ov.style.display="none";try{if(window.seDeconnecter)await window.seDeconnecter()}catch(x){}if(ov)ov.style.display="";};
   q("#v1").focus()}
 function tick(){try{
-  const E=ens();if(!conn()&&!E){if(localStorage.getItem(K))localStorage.removeItem(K);if(open){open=false;close()}return}
+  const E=ens();if(E)return;if(!conn()&&!E){if(localStorage.getItem(K))localStorage.removeItem(K);if(open){open=false;close()}return}
   if(window.licExpire&&window.licExpire())return;if(E&&!(window.ensAuthOK&&window.ensAuthOK()))return;
   if(ov||busy)return;const cfg=get(),l=lic();
   if(document.getElementById("lock"))return;
@@ -2438,7 +2466,7 @@ window.adminCodeAsk=function(cb){const cfg=get();if(!cfg||ens()||Date.now()<okUn
   q("#vok").onclick=go;q("#vno").onclick=close;q("#v1").onkeydown=ev=>{if(ev.key==="Enter")go()};q("#v1").focus()};
 ["pointerdown","keydown","touchstart","scroll","click"].forEach(t=>document.addEventListener(t,()=>{if(!open)last=Date.now()},{passive:true,capture:true}));
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick()});
-window.verrouTick=tick;setInterval(tick,3000);setTimeout(tick,400);
+window.adminCodeVerify=async pw=>{const cfg=get();if(!cfg||ens())return false;try{return await hash(pw,ub(cfg.s))===cfg.h}catch(e){return false}};window.verrouTick=tick;setInterval(tick,3000);setTimeout(tick,400);
 })();
 </script>
 </body>
