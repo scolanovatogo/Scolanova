@@ -354,7 +354,7 @@ const ENT={
   f:[{k:"matiere",l:"Matière",t:"sel",o:()=>CAT,req:1},{k:"niveau",l:"Niveau",t:"sel",o:()=>[...new Set(db.classes.map(c=>c.niveau))].sort((a,b)=>NIV.indexOf(a)-NIV.indexOf(b)),req:1},{k:"coef",l:"Coefficient",t:"num",step:"1",req:1},{k:"vol",l:"Volume horaire (h par semaine)",t:"num",step:"1"}],
   title:r=>esc(r.matiere)+" "+esc(r.niveau),sub:r=>"Coefficient "+esc(r.coef)+", "+esc(r.vol||0)+" h par semaine",sort:(a,b)=>NIV.indexOf(a.niveau)-NIV.indexOf(b.niveau)||a.matiere.localeCompare(b.matiere)},
  profs:{h:"Professeurs",one:"un professeur",lead:"Pour chaque professeur : le niveau, la matière, puis les classes où il intervient.",need:()=>db.matieres.length?"":"Créez d’abord les matières.",
-  title:r=>esc(r.nom),sub:r=>esc(grp(r.ens)||"Aucun enseignement")+(r.titulaire?" · titulaire "+esc(r.titulaire):""),sort:(a,b)=>a.nom.localeCompare(b.nom)},
+  title:r=>esc(r.nom),sub:r=>esc(grp(r.ens)||"Aucun enseignement")+(r.titulaire?" · titulaire "+esc(r.titulaire):"")+(r.code?" · code "+esc(r.code):""),sort:(a,b)=>a.nom.localeCompare(b.nom)},
  eleves:{h:"Élèves",one:"un élève",lead:"Saisie un par un, ou en collant une liste.",need:()=>db.classes.length?"":"Créez d’abord au moins une classe.",
   f:[{k:"nom",l:"Nom",t:"text",req:1},{k:"prenom",l:"Prénoms",t:"text",req:1},{k:"sexe",l:"Sexe",t:"sel",o:()=>["Masculin","Féminin"],req:1},{k:"statut",l:"Statut",t:"sel",o:()=>["Nouveau","Redoublant"],req:1},{k:"classe",l:"Classe",t:"sel",o:cls,req:1},{k:"naissance",l:"Date de naissance",t:"date"}],
   title:r=>esc(r.nom.toUpperCase())+" "+esc(r.prenom),sub:r=>esc(["Matricule "+(matriculeAffiche(r.matricule)||"—"),r.classe,r.sexe,r.statut].join(", ")),sort:(a,b)=>a.nom.localeCompare(b.nom)||a.prenom.localeCompare(b.prenom)}
@@ -387,7 +387,7 @@ function render(){
   const qi=$("#q");if(qi){qi.oninput=e=>{q=e.target.value;const p=e.target.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(p,p)};$("#fc").onchange=e=>{fc=e.target.value;render()};$("#paste").onclick=openPaste;$("#abd").onclick=openAbandon;$("#arb").onclick=()=>{showArch=!showArch;render()}}
 }
 const gen=(E,v)=>E.f.map(f=>{const val=v[f.k];const c=f.t==="sel"?`<select name="${f.k}"><option value="">Choisir…</option>${f.o().map(o=>`<option ${o===val?"selected":""}>${esc(o)}</option>`).join("")}</select>`:`<input name="${f.k}" type="${f.t==="num"?"number":f.t}" ${f.step?`step="${f.step}"`:""} value="${esc(val??"")}">`;return `<label>${f.l}${f.req?" *":""}</label>${c}`}).join("");
-function openForm(id){
+function openForm_o(id){
   const E=ENT[tab];cur=id?db[tab].find(r=>r.id===id):null;const v=cur||{};tmp=null;let h="";
   if(tab==="classes")h=cur?`<label>Classe</label><input value="${esc(cur.classe)}" disabled><label>Moyenne de passage</label><input name="passage" type="number" step="0.01" value="${esc(cur.passage)}">`:`<label>Niveau *</label><select name="niveau" id="nv"><option value="">Choisir…</option>${NIV.map(n=>`<option>${n}</option>`).join("")}</select><div class="pv" id="pv">Choisissez un niveau.</div><label>Moyenne de passage</label><input name="passage" type="number" step="0.01" value="10">`;
   else if(tab==="profs"){
@@ -521,14 +521,16 @@ function renderNotes(){if(ENS&&ensSt)$("#lead").textContent=ensSt;
   if(!ps.includes(nst.p))nst.p="";if(!ms.includes(nst.m))nst.m="";
   const pf=C&&nst.m?db.profs.find(p=>p.ens.includes(nst.m+"|"+nst.c)):null;
   const on="background:var(--accent);color:var(--on-accent)";
-  $("#tools").innerHTML=`<div class="ntools">${sel("nc",cls(),nst.c,"Classe…")}${sel("np",ps,nst.p,"Période…")}${nst.v==="s"?sel("nm",ms,nst.m,"Matière…")+`<input disabled aria-label="Professeur" placeholder="Professeur (automatique)" value="${esc(pf?pf.nom:(C&&nst.m?"Aucun professeur affecté à cette matière":""))}">`:""}<div class="nbtn"><button class="btnline" id="vs" style="${nst.v==="s"?on:""}">Saisie</button><button class="btnline" id="vm" style="${nst.v==="m"?on:""}">Moyennes et rangs</button></div>${nst.v==="s"&&C&&nst.p&&nst.m?`<button class="btnline" id="nimp">Importer des notes (Excel)</button>`:""}</div>`;
+  $("#tools").innerHTML=`<div class="ntools">${sel("nc",cls(),nst.c,"Classe…")}${sel("np",ps,nst.p,"Période…")}${nst.v==="s"?sel("nm",ms,nst.m,"Matière…")+`<input disabled aria-label="Professeur" placeholder="Professeur (automatique)" value="${esc(pf?pf.nom:(C&&nst.m?"Aucun professeur affecté à cette matière":""))}">`:""}<div class="nbtn"><button class="btnline" id="vs" style="${nst.v==="s"?on:""}">Saisie</button><button class="btnline" id="vm" style="${nst.v==="m"?on:""}">Moyennes et rangs</button></div>${nst.v==="s"&&C&&nst.p&&nst.m&&(!ENS||ensOK(pf))?`<button class="btnline" id="nimp">Importer des notes (Excel)</button>${ENS?`<button class="btnline" id="nfr">Ma fiche de relevé (PDF)</button>`:""}`:""}</div>`;
   $("#nc").onchange=e=>{const v=e.target.value;commitNotes(()=>{nst.c=v;nst.i=0;render()})};$("#np").onchange=e=>{const v=e.target.value;commitNotes(()=>{nst.p=v;nst.i=0;render()})};
   if($("#nm"))$("#nm").onchange=e=>{const v=e.target.value;commitNotes(()=>{nst.m=v;nst.i=0;render()})};
   if($("#nimp"))$("#nimp").onclick=()=>commitNotes(openNImp);
+  if($("#nfr"))$("#nfr").onclick=async()=>{const m0=nst.m,ids=new Set(db.eleves.filter(e=>e.classe===C.classe).map(e=>e.id)),SV={};try{const d=await syNotes();Object.keys(d||{}).forEach(k=>{const x=d[k];if(x&&x.m===m0&&ids.has(x.e))SV[x.e+"|"+x.p]=x})}catch(e){}const nm=(id,pe)=>{const a=SV[id+"|"+pe]||{},b=getN(id,m0,pe)||{},o={};["i1","i2","dv","cp"].forEach(f=>{o[f]=(b[f]!==undefined&&b[f]!=="")?b[f]:a[f]});return o};const d=listePDF(C,"fiche",m0,nm);if(!d){alert("Le module PDF n’a pas pu se charger. Réessayez.");return}d.save(("Fiche-"+C.classe+"-"+nst.m+".pdf").replace(/\s+/g,"-"))};
   $("#vs").onclick=()=>commitNotes(()=>{nst.v="s";render()});$("#vm").onclick=()=>commitNotes(()=>{nst.v="m";render()});
   const L=$("#list");L.oninput=notesInput;
   if(!db.classes.length||!db.matieres.length||!db.eleves.length){L.innerHTML=`<li class="hint">${ENS?(ensErr?ensErr+" ":"")+"Les listes de l’établissement ne sont pas encore disponibles. Rechargez la page dans un instant ; si le message reste, demandez à l’administration de renvoyer le lien.":"Créez d’abord les classes, les matières et les élèves."}</li>`;return}
   if(!C||!nst.p||(nst.v==="s"&&!nst.m)){L.innerHTML=`<li class="hint">Choisissez la classe, la période${nst.v==="s"?" et la matière":""}.</li>`;return}
+  if(ENS&&nst.v==="s"){const g=ensGate(pf);if(g){L.innerHTML=g;ensGateBind(pf);return}}
   const els=db.eleves.filter(e=>e.classe===C.classe).sort(ENT.eleves.sort);
   if(!els.length){L.innerHTML=`<li class="hint">Aucun élève dans cette classe.</li>`;return}
   if(nst.v==="s"){
@@ -1238,7 +1240,7 @@ async function saveDoc(doc,name,m){
 }
 async function dlPDF(C,all){const m=t=>{const b=$("#bmsg");if(b)b.textContent=t};if(window.licTrial&&window.licTrial()){m("L’export PDF des bulletins est désactivé pendant l’essai gratuit. Les bulletins restent consultables à l’écran.");return}return saveDoc(bulPDF(C,bst.p,all),"Bulletin-"+(all?"classe-":"")+C.classe+"-"+bst.p+".pdf",m)}
 let selMode=false,selIds=new Set(),lastTab="";
-async function delBatch(rows){
+async function delBatch_o(rows){
   const ids=rows.filter(r=>selIds.has(r.id));if(!ids.length)return;const set=new Set(ids.map(r=>r.id));let extra="";
   const cn=new Set(ids.map(r=>r.classe));
   if(tab==="classes"){const ne=db.eleves.filter(e=>cn.has(e.classe)).length;if(ne)extra=" et leurs "+ne+" élèves"}
@@ -1469,7 +1471,42 @@ function startPull(){
   const go=()=>{if(ok()&&!document.hidden)pullNotes().catch(()=>{})};
   setInterval(go,20000);document.addEventListener("visibilitychange",go);go();
 }
-async function syncRef(){return syPut("ref",{etab:{nom:db.etab.nom},classes:db.classes.map(c=>({id:c.id,classe:c.classe,niveau:c.niveau,cycle:c.cycle})),matieres:db.matieres.map(x=>({id:x.id,matiere:x.matiere,niveau:x.niveau,coef:x.coef,vol:x.vol})),eleves:db.eleves.map(e=>({id:e.id,nom:e.nom,prenom:e.prenom,sexe:e.sexe,classe:e.classe})),profs:db.profs.map(q=>({id:q.id,nom:q.nom,fam:q.fam,pre:q.pre,ens:q.ens||[],titulaire:q.titulaire||""})),exams:refExams(),t:Date.now()})}
+/* Élèves : le code administrateur (mot de passe personnel) est demandé avant d’ajouter, modifier ou supprimer */
+function openForm(...a){if(ENS||tab!=="eleves"||!window.adminCodeAsk)return openForm_o(...a);return window.adminCodeAsk(()=>openForm_o(...a))}
+function delBatch(...a){if(ENS||tab!=="eleves"||!window.adminCodeAsk)return delBatch_o(...a);return window.adminCodeAsk(()=>delBatch_o(...a))}
+function openAbandon(...a){if(ENS||tab!=="eleves"||!window.adminCodeAsk)return openAbandon_o(...a);return window.adminCodeAsk(()=>openAbandon_o(...a))}
+function openPaste(...a){if(ENS||tab!=="eleves"||!window.adminCodeAsk)return openPaste_o(...a);return window.adminCodeAsk(()=>openPaste_o(...a))}
+/* ===== Code enseignant : remis par l'administration, utilisable une seule fois pour activer l'appareil de l'enseignant ===== */
+const shaHex=async t=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,"0")).join("");
+const genCode=()=>String(1000+crypto.getRandomValues(new Uint32Array(1))[0]%9000);
+function ensureCodes(){let c=0;(db.profs||[]).forEach(q=>{if(!q.code){q.code=genCode();c=1}});return c}
+const EAK="scolanova-ens-auth",EAT="scolanova-ens-essais";
+const ensAuth=()=>{try{return JSON.parse(localStorage.getItem(EAK)||"null")}catch(e){return null}};
+const ensOK=pf=>{const A=ensAuth();return !!(pf&&A&&A.pid===pf.id)};
+window.ensAuthOK=()=>!!ensAuth();
+window.ensActivated=async()=>{try{const A=ensAuth();if(!A||!A.pending)return;A.pending=0;localStorage.setItem(EAK,JSON.stringify(A));try{await syPatch("act",{[A.pid]:{c:A.c,t:Date.now()}})}catch(e){}}catch(e){}};
+window.newCode=id=>{const q=db.profs.find(x=>x.id===id);if(!q)return"";q.code=genCode();save();return q.code};
+function ensGate(pf){
+  if(!pf)return '<li class="hint">Aucun professeur n’est affecté à cette matière dans cette classe : la saisie est bloquée. Prévenez l’administration.</li>';
+  if(ensOK(pf))return "";
+  if(ensAuth())return '<li class="hint">Cette matière est affectée à '+esc(pf.nom)+'. Cet appareil est réservé à un autre professeur : la saisie est bloquée.</li>';
+  if(!pf.cd)return '<li class="hint">Les codes enseignants ne sont pas encore disponibles. Demandez à l’administration de renvoyer les listes aux enseignants.</li>';
+  return '<li class="bul" style="padding:14px 16px"><b>Professeur : '+esc(pf.nom)+'</b><div class="s">Saisissez votre code enseignant, remis par l’administration.</div><input id="ec_c" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Code enseignant" style="margin:8px 0"><div id="ec_e" role="alert" style="color:#b3261e;min-height:18px;font-size:14px"></div><button type="button" class="btnline" id="ec_ok">Valider</button></li>'}
+function ensGateBind(pf){const b=$("#ec_ok");if(!b)return;const e=t=>{$("#ec_e").textContent=t};
+  const go=async()=>{let T={n:0,t:0};try{T=JSON.parse(localStorage.getItem(EAT)||"")||T}catch(x){}
+    if(T.n>=5&&Date.now()-T.t<9e5)return e("Trop d’essais. Réessayez dans 15 minutes.");if(T.n>=5)T={n:0,t:0};
+    const v=$("#ec_c").value.trim();if(!v)return e("Saisissez votre code.");
+    if(await shaHex(pf.id+"|"+v)!==pf.cd){T.n++;T.t=Date.now();try{localStorage.setItem(EAT,JSON.stringify(T))}catch(x){}return e("Code incorrect.")}
+    let a=null;try{a=await syGet("act/"+pf.id)}catch(x){}
+    if(a&&a.c===pf.cd)return e("Ce code a déjà été utilisé. Demandez un nouveau code à l’administration.");
+    try{localStorage.setItem(EAK,JSON.stringify({pid:pf.id,c:pf.cd,pending:1}));localStorage.removeItem(EAT)}catch(x){}
+    try{if(localStorage.getItem("scolanova-verrou-ens"))window.ensActivated()}catch(x){}
+    render();setTimeout(()=>{try{window.verrouTick&&window.verrouTick()}catch(x){}},50)};
+  b.onclick=go;$("#ec_c").onkeydown=ev=>{if(ev.key==="Enter")go()}}
+function printCodes(){ensureCodes();save();const w=window.open("","_blank");if(!w){alert("Autorisez l’ouverture de fenêtres pour afficher les codes.");return}
+  const P=[...db.profs].sort((a,b)=>a.nom.localeCompare(b.nom));
+  w.document.write('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codes des enseignants</title><style>body{font:16px system-ui;margin:16px}.c{border:1px dashed #666;border-radius:8px;padding:12px;margin:0 0 10px;break-inside:avoid}.k{font:700 28px monospace;letter-spacing:4px}.n{font-size:13px;color:#555}button{font:inherit;padding:6px 10px;margin:4px 6px 0 0}@media print{.np{display:none}}</style><div class="np"><b>Codes des enseignants</b><br>Remettez chaque code en main propre ou par appel. Après un « Nouveau code », touchez « Envoyer les listes aux enseignants » dans le logiciel.<br><button onclick="print()">Imprimer</button></div>'+P.map(q=>'<div class="c"><div class="n">'+esc(db.etab.nom||"")+'</div><b>'+esc(q.nom)+'</b><div>Code enseignant : <span class="k" id="k'+q.id+'">'+esc(q.code)+'</span></div><div class="n">Ce code sert une seule fois pour activer votre saisie des notes. Ne le partagez pas.</div><button class="np" onclick="document.getElementById(\'k'+q.id+'\').textContent=opener.newCode('+q.id+')">Nouveau code</button></div>').join(""));w.document.close()}
+async function syncRef(){if(ensureCodes())save();const cds=await Promise.all(db.profs.map(q=>shaHex(q.id+"|"+q.code)));return syPut("ref",{etab:{nom:db.etab.nom},classes:db.classes.map(c=>({id:c.id,classe:c.classe,niveau:c.niveau,cycle:c.cycle})),matieres:db.matieres.map(x=>({id:x.id,matiere:x.matiere,niveau:x.niveau,coef:x.coef,vol:x.vol})),eleves:db.eleves.map(e=>({id:e.id,nom:e.nom,prenom:e.prenom,sexe:e.sexe,classe:e.classe})),profs:db.profs.map((q,i)=>({id:q.id,nom:q.nom,fam:q.fam,pre:q.pre,ens:q.ens||[],titulaire:q.titulaire||"",cd:cds[i]})),exams:refExams(),t:Date.now()})}
 function autoRef(){markDirty();clearTimeout(refT);refT=setTimeout(flushRef,1500)}
 const ensMsg=t=>{ensSt=t;const l=$("#lead");if(l)l.textContent=t};
 function ensPush(){if(ensExpired)return;markDirty();clearTimeout(ensT);ensT=setTimeout(async()=>{const d0=dirty,mp={};db.notes.forEach(n=>{mp[[n.e,n.m,n.p].map(x=>encodeURIComponent(x).replace(/\./g,"%2E")).join("~")]={e:n.e,m:n.m,p:n.p,i1:n.i1,i2:n.i2,dv:n.dv,cp:n.cp}});Object.keys(db.xn||{}).forEach(kk=>{try{const a=JSON.parse(kk),v=db.xn[kk];if(!Array.isArray(a)||v===""||v==null)return;const q={e:"xb"+a[0]+"-"+a[1],m:String(a[2]),p:"EXB"};mp[noteKeyOf(q)]={e:q.e,m:q.m,p:q.p,i1:"",i2:"",dv:"",cp:String(v)}}catch(e){}});try{
@@ -1482,12 +1519,12 @@ async function ensLoad(){ensBusy=true;try{
 function renderSync(L){
   const S=db.sync=db.sync||{url:DB_URL,key:""};if(DB_URL)S.url=DB_URL;
   if(!ENS)renderDbSync(L);
-  L.insertAdjacentHTML("beforeend",`<li class="bul" style="padding:14px 16px;margin-top:10px"><b>Saisie des notes à distance</b><div class="s">Les enseignants reçoivent un lien qui ne contient que l’onglet des notes.</div><label>Adresse de la base (imposée par le logiciel)</label><input id="sy_u" value="${esc(DB_URL)}" readonly><label>Clé de l’établissement (secrète)</label><div style="display:flex;gap:6px"><input id="sy_k" value="${esc(S.key)}" style="flex:1"><button type="button" class="btnline" id="sy_g">Générer</button></div><div style="display:grid;gap:8px;margin-top:10px"><button type="button" class="btnline" id="sy_s">Envoyer les listes aux enseignants</button><button type="button" class="btnline" id="sy_r">Récupérer les notes saisies</button><button type="button" class="btnline" id="sy_l">Afficher le lien enseignant</button></div><input id="sy_o" readonly style="margin-top:8px;display:none"><button type="button" class="btnline" id="sy_sh" style="display:none;margin-top:8px">Partager le lien</button><div class="s" id="sy_m" role="status" style="padding-top:6px"></div></li>`);
+  L.insertAdjacentHTML("beforeend",`<li class="bul" style="padding:14px 16px;margin-top:10px"><b>Saisie des notes à distance</b><div class="s">Les enseignants reçoivent un lien qui ne contient que l’onglet des notes.</div><label>Adresse de la base (imposée par le logiciel)</label><input id="sy_u" value="${esc(DB_URL)}" readonly><label>Clé de l’établissement (secrète)</label><div style="display:flex;gap:6px"><input id="sy_k" value="${esc(S.key)}" style="flex:1"><button type="button" class="btnline" id="sy_g">Générer</button></div><div style="display:grid;gap:8px;margin-top:10px"><button type="button" class="btnline" id="sy_s">Envoyer les listes aux enseignants</button><button type="button" class="btnline" id="sy_r">Récupérer les notes saisies</button><button type="button" class="btnline" id="sy_l">Afficher le lien enseignant</button><button type="button" class="btnline" id="sy_c">Codes des enseignants</button></div><input id="sy_o" readonly style="margin-top:8px;display:none"><button type="button" class="btnline" id="sy_sh" style="display:none;margin-top:8px">Partager le lien</button><div class="s" id="sy_m" role="status" style="padding-top:6px"></div></li>`);
   const m=t=>{const e=$("#sy_m");e.textContent=t;e.scrollIntoView({block:"nearest"})},rd=()=>{if(!window.licOK()){window.licShow();return false}S.url=DB_URL;S.key=$("#sy_k").value.trim();save();return !!DB_URL&&/^[A-Za-z0-9_-]{20,64}$/.test(S.key)},NO="Renseignez une clé d’au moins 20 caractères (lettres et chiffres uniquement ; touchez « Générer »).",NOKT="Saisissez de nouveau le mot de passe de votre accès pour activer le chiffrement des échanges avec les enseignants.",needKt=async()=>{if(window.licKt&&window.licKt())return true;await dsAskKd(true);return !!(window.licKt&&window.licKt())};
   $("#sy_g").onclick=()=>{$("#sy_k").value=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(36).padStart(2,"0")).join("");rd()};
-  $("#sy_s").onclick=async()=>{if(!requireLicensedOutput("la synchronisation avec les enseignants"))return;if(!rd())return m(NO);if(!await needKt())return m(NOKT);m("Envoi…");try{await syPut("ref",{etab:{nom:db.etab.nom},classes:db.classes.map(c=>({id:c.id,classe:c.classe,niveau:c.niveau,cycle:c.cycle})),matieres:db.matieres.map(x=>({id:x.id,matiere:x.matiere,niveau:x.niveau,coef:x.coef,vol:x.vol})),eleves:db.eleves.map(e=>({id:e.id,nom:e.nom,prenom:e.prenom,sexe:e.sexe,classe:e.classe})),profs:db.profs.map(q=>({id:q.id,nom:q.nom,fam:q.fam,pre:q.pre,ens:q.ens||[],titulaire:q.titulaire||""})),exams:refExams(),t:Date.now()});m("Listes envoyées : "+db.eleves.length+" élèves, "+db.classes.length+" classes, "+db.matieres.length+" matières, "+db.profs.length+" professeurs.")}catch(e){m("Échec de l’envoi. Cela ne marche que si l’application est hébergée sur votre site et si la base autorise l’accès.")}};
+  $("#sy_s").onclick=async()=>{if(!requireLicensedOutput("la synchronisation avec les enseignants"))return;if(!rd())return m(NO);if(!await needKt())return m(NOKT);m("Envoi…");try{await syncRef();m("Listes envoyées : "+db.eleves.length+" élèves, "+db.classes.length+" classes, "+db.matieres.length+" matières, "+db.profs.length+" professeurs.")}catch(e){m("Échec de l’envoi. Cela ne marche que si l’application est hébergée sur votre site et si la base autorise l’accès.")}};
   $("#sy_r").onclick=async()=>{if(!requireLicensedOutput("la récupération des notes à distance"))return;if(!rd())return m(NO);if(!await needKt())return m(NOKT);m("Récupération…");try{const n=await pullNotes();m(n+" nouvelle(s) note(s) récupérée(s).")}catch(e){m("Échec de la récupération. Vérifiez la connexion.")}};
-  $("#sy_l").onclick=async()=>{if(!requireLicensedOutput("la création du lien enseignant"))return;if(!rd())return m(NO);if(!await needKt())return m(NOKT);m("Envoi des listes…");try{
+  $("#sy_c").onclick=()=>printCodes();$("#sy_l").onclick=async()=>{if(!requireLicensedOutput("la création du lien enseignant"))return;if(!rd())return m(NO);if(!await needKt())return m(NOKT);m("Envoi des listes…");try{
       await syncRef();
       const g=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");
       const created=Date.now(),exp=created+7*864e5;await syPut("teacherLink",{token:g,created,exp});
@@ -1797,7 +1834,7 @@ function renderParcours(L){
   };
   $("#pc_u").onclick=async()=>{if(!await confirmUI("Revenir à l’état d’avant la dernière mise à jour du parcours ?","Revenir"))return;try{db=JSON.parse(localStorage.getItem(PKEY));localStorage.removeItem(PKEY);save();render()}catch(e){m("Impossible de revenir en arrière.")}};
 }
-function openAbandon(){
+function openAbandon_o(){
   const d=document.createElement("dialog");d.style.cssText="max-width:380px;width:92vw;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:18px";
   d.innerHTML=`<b>Déclarer un abandon</b><div class="s">L’élève est retiré des listes et gardé dans les archives de l’établissement.</div><label>Classe</label><select id="ab_c"><option value="">Choisir…</option>${cls().map(c=>`<option>${esc(c)}</option>`).join("")}</select><label>Élève</label><select id="ab_e"><option value="">Choisissez d’abord la classe</option></select><label>Date de l’abandon</label><input id="ab_d" type="date" value="${new Date().toISOString().slice(0,10)}"><label>Remarque (facultatif)</label><input id="ab_r"><div class="err" id="ab_m" role="status"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button type="button" class="btnline" id="ab_n">Annuler</button><button type="button" class="btnline" id="ab_y" style="background:var(--accent);color:var(--on-accent)">Archiver</button></div>`;
   document.body.appendChild(d);const done=()=>{d.close();d.remove()};
@@ -1876,7 +1913,7 @@ function listeStats(els){
   const row=f=>{const g=n(f,"Masculin"),fi=n(f,"Féminin");return[g,fi,g+fi]};
   const tot=row(""),red=row("Redoublant"),nou=row("Nouveau");
   return{tot:[n("","Masculin"),n("","Féminin"),els.length],red,nou}}
-function listePDF(C,kind,mat){
+function listePDF(C,kind,mat,nm){
   const J=window.jspdf&&window.jspdf.jsPDF;if(!J||!window.snPdfOK())return null;
   const E=db.etab,an=anneeSco(),els=listeRows(C),land=kind!=="nom";
   const doc=new J({orientation:land?"l":"p",unit:"mm",format:"a4"}),W=doc.internal.pageSize.getWidth();
@@ -1896,7 +1933,7 @@ function listePDF(C,kind,mat){
     if(land){
       const sub=[];per.forEach(()=>sub.push("Int 1","Int 2","Dev","Comp"));
       const head=[[{content:"N°",rowSpan:2},{content:"Nom et Prénoms",rowSpan:2},{content:"Sexe",rowSpan:2}].concat(per.map(p=>({content:p,colSpan:4}))),sub];
-      const body=els.map((e,i)=>[i+1,e.nom+" "+e.prenom,sx(e.sexe)].concat(sub.map(()=>"")));
+      const PP=PERS(C),body=els.map((e,i)=>[i+1,e.nom+" "+e.prenom,sx(e.sexe)].concat(sub.map((_,k)=>{if(!nm)return"";const n=nm(e.id,PP[Math.floor(k/4)])||{},v=n[["i1","i2","dv","cp"][k%4]];return v==null?"":String(v)})));
       doc.autoTable({startY:28,head,body,theme:"grid",margin:{left:6.4,right:6.4,top:10,bottom:10},styles:st,headStyles:{fillColor:255,textColor:0,fontStyle:"bold"},columnStyles:{0:{cellWidth:8},1:{cellWidth:60,halign:"left"},2:{cellWidth:12}}});
     }else{
       const body=els.map((e,i)=>[i+1,e.nom+" "+e.prenom,sx(e.sexe),fdate(e.naissance),e.statut||""]);
@@ -1923,7 +1960,7 @@ function renderListes(){
   L.innerHTML=`<li class="bul"><div class="bh"><b>Fiche de relevé de notes</b><div class="s">Établissement : ${esc(db.etab.nom||"—")} · Année scolaire ${esc(anneeSco())}</div><div class="s">Classe : ${esc(C.classe)}${lst.m?" · Matière : "+esc(lst.m):""}${pr?" · Professeur : "+esc(pr.nom):""} · ${els.length} élève(s)</div>${(()=>{const T=listeStats(els);return`<div class="s">Garçons : ${T.tot[0]} · Filles : ${T.tot[1]} · Total : ${T.tot[2]}</div><div class="s">Redoublants — garçons : ${T.red[0]} · filles : ${T.red[1]} · total : ${T.red[2]}</div><div class="s">Nouveaux — garçons : ${T.nou[0]} · filles : ${T.nou[1]} · total : ${T.nou[2]}</div>`})()}</div>
   <div class="bt lt"><table><thead><tr><th rowspan="2">N°</th><th rowspan="2">Nom et Prénoms</th><th rowspan="2">Sexe</th>${per.map(p=>`<th colspan="4">${p}</th>`).join("")}</tr><tr>${sub}</tr></thead><tbody>${els.map((e,i)=>`<tr><td>${i+1}</td><td style="text-align:left">${esc(e.nom+" "+e.prenom)}</td><td>${e.sexe==="Masculin"?"M":e.sexe==="Féminin"?"F":""}</td>${per.map(()=>"<td></td><td></td><td></td><td></td>").join("")}</tr>`).join("")}</tbody></table></div><div class="s" id="lmsg" role="status" style="padding:8px 16px 14px"></div></li>`;
 }
-function openPaste(){
+function openPaste_o(){
   $("#pcl").innerHTML=cls().map(c=>`<option>${esc(c)}</option>`).join("");$("#pt").value="";$("#pf").value="";$("#perr").textContent="";$("#dlg2").showModal();
 }
 const nk=x=>String(x??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");
@@ -2074,7 +2111,7 @@ $("#back").onclick=()=>{const go=()=>{tab="menu";q="";fc="";render();scrollTo(0,
 $("#nav").onclick=e=>{const b=e.target.closest("button");if(b){const dest=b.dataset.t;if(OUTPUT_TABS.has(dest)&&!requireLicensedOutput(({bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF"})[dest]))return;commitNotes(()=>{tab=dest;q="";fc="";render();scrollTo(0,0)})}};
 
 db=ENS?(()=>{try{const r=localStorage.getItem(LS);if(r)return JSON.parse(r)}catch(e){}return{classes:[],matieres:[],profs:[],eleves:[],notes:[],seq:1,etab:etabDef()}})():load();db.notes=db.notes||[];db.exams=db.exams||[];db.edt=db.edt||{refus:{},apm:{},jum:false,res:null};db.nat=db.nat||{};db.etab=db.etab||etabDef();
-if(!ENS)initialiserMatriculesExistants();
+if(!ENS)initialiserMatriculesExistants();if(!ENS&&ensureCodes())save();
 if(ENS){document.body.classList.add("ens");ORDER.splice(0,ORDER.length,"notes",...((db.xref||[]).length?["examen"]:[]));tab="notes";try{const c=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(TOK)))));db.sync={url:DB_URL,key:String(c.k||"")};ensGeneration=String(c.g||"");ENS_KT=KTH||(()=>{try{return localStorage.getItem("scolanova-ens-kt")||""}catch(e){return ""}})();try{if(KTH)localStorage.setItem("scolanova-ens-kt",KTH)}catch(e){}}catch(e){}render();ensLoad()}else render();
 window.LOGOJ=window.LOGOJ||{};
 function prepLogo(){const l=db&&db.etab&&db.etab.logo;if(!l||/^data:image\/jpe?g/i.test(l)||window.LOGOJ[l])return;const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=im.width;c.height=im.height;const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0);window.LOGOJ[l]=c.toDataURL("image/jpeg",.92)};im.src=l}
@@ -2351,6 +2388,57 @@ window.addEventListener("load",function(){setTimeout(function(){if(navigator.onL
   window.addEventListener("pwa-ready",show);
   window.addEventListener("appinstalled",function(){window.__dp=null;kill()});
   window.addEventListener("load",function(){setTimeout(show,2000)});
+})();
+</script>
+<script>
+/* Verrou personnel : mot de passe propre à l'utilisateur (conservé uniquement sur cet appareil), verrouillage automatique après inactivité, empreinte / Face ID de l'appareil en option */
+(function(){
+const K="scolanova-verrou",DELAI_MIN=5,MIN_PW=6,enc=new TextEncoder();
+const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))),ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const ens=()=>{try{return typeof ENS!=="undefined"&&!!ENS}catch(e){return false}},tok=()=>{try{return ens()?String(TOK).slice(0,80):""}catch(e){return ""}},KK=()=>ens()?"scolanova-verrou-ens":K;
+const get=()=>{try{return JSON.parse(localStorage.getItem(KK())||"null")}catch(e){return null}},put=o=>{try{localStorage.setItem(KK(),JSON.stringify(o))}catch(e){}};
+const lic=()=>{try{return JSON.parse(localStorage.getItem("scolanova-lic")||"null")}catch(e){return null}};
+const conn=()=>!!(window.licConnecte&&window.licConnecte());
+async function hash(pw,salt){const k=await crypto.subtle.importKey("raw",enc.encode(pw),"PBKDF2",false,["deriveBits"]);return b64(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt,iterations:200000},k,256))}
+const bioOK=async()=>{try{return !!(window.PublicKeyCredential&&PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch(e){return false}};
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+let ov=null,last=Date.now(),open=false,busy=false,okUntil=0;
+const css=document.createElement("style");css.textContent="#vlock{position:fixed;inset:0;z-index:300;background:var(--bg,#fff);display:flex;align-items:center;justify-content:center;padding:20px}#vlock .lbox{width:min(100%,380px)}#vlock input{width:100%;box-sizing:border-box;margin:4px 0 10px}#vlock .btns{display:flex;gap:8px;flex-wrap:wrap}#vlock .err{color:#b3261e;min-height:18px;font-size:14px}#vlock .lnk{background:none;border:0;color:inherit;text-decoration:underline;padding:6px 0;margin-top:6px;cursor:pointer;font-size:14px}";document.head.appendChild(css);
+function close(){if(ov){ov.remove();ov=null}document.body.style.overflow=""}
+function frame(h){close();ov=document.createElement("div");ov.id="vlock";ov.innerHTML='<div class="lbox">'+h+'</div>';document.body.appendChild(ov);return s=>ov.querySelector(s)}
+const unlock=()=>{open=false;last=Date.now();close()};
+async function create(){
+  open=true;const l=lic(),b=await bioOK(),q=frame('<h2 style="margin:0 0 6px">Créez votre mot de passe personnel</h2><div class="s" style="margin-bottom:10px">Ce mot de passe protège l’application sur cet appareil. Il sera demandé quand vous revenez après un moment d’inactivité ('+DELAI_MIN+' min). Il reste sur cet appareil.</div><label>Mot de passe ('+MIN_PW+' caractères minimum)</label><input id="v1" type="password" autocomplete="new-password"><label>Confirmez le mot de passe</label><input id="v2" type="password" autocomplete="new-password">'+(b?'<label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px"><input id="vb" type="checkbox" style="width:auto;margin:0" checked> Déverrouiller aussi avec l’empreinte / le visage de l’appareil</label>':'')+'<div class="err" id="ve" role="alert"></div><div class="btns"><button type="button" id="vok">Enregistrer</button></div>');
+  const e=t=>q("#ve").textContent=t;
+  q("#vok").onclick=async()=>{if(busy)return;const a=q("#v1").value,c=q("#v2").value;if(a.length<MIN_PW)return e("Au moins "+MIN_PW+" caractères.");if(a!==c)return e("Les deux mots de passe sont différents.");busy=true;try{const s=rnd(16),o={id:ens()?"ens":(l&&l.id||""),t:tok(),s:b64(s),h:await hash(a,s)};
+    if(b&&q("#vb")&&q("#vb").checked){try{const cr=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:"ScolaNova"},user:{id:rnd(16),name:o.id||"utilisateur",displayName:(l&&l.nom)||"ScolaNova"},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required"},timeout:60000}});if(cr)o.c=b64(cr.rawId)}catch(x){}}
+    put(o);unlock();if(ens()&&window.ensActivated)window.ensActivated()}catch(x){e("Une erreur est survenue. Réessayez.")}busy=false};
+  q("#v1").focus()}
+async function ask(){
+  const cfg=get();open=true;const b=!!(cfg.c&&await bioOK()),q=frame('<h2 style="margin:0 0 6px">Application verrouillée</h2><div class="s" style="margin-bottom:10px">'+((lic()&&(lic().nom||lic().id))||"")+'<br>Saisissez votre mot de passe personnel.</div><input id="v1" type="password" autocomplete="current-password"><div class="err" id="ve" role="alert"></div><div class="btns"><button type="button" id="vok">Déverrouiller</button>'+(b?'<button type="button" id="vbio">Empreinte / visage</button>':'')+'</div><button type="button" class="lnk" id="vf">Mot de passe oublié ?</button>');
+  const e=t=>q("#ve").textContent=t;
+  const go=async()=>{if(busy)return;busy=true;try{const h=await hash(q("#v1").value,ub(cfg.s));if(h===cfg.h)unlock();else{e("Mot de passe incorrect.");q("#v1").value=""}}catch(x){e("Erreur. Réessayez.")}busy=false};
+  q("#vok").onclick=go;q("#v1").onkeydown=ev=>{if(ev.key==="Enter")go()};
+  if(b){const bio=async()=>{try{const r=await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:"public-key",id:ub(cfg.c)}],userVerification:"required",timeout:60000}});if(r)unlock()}catch(x){}};q("#vbio").onclick=bio;bio()}
+  q("#vf").onclick=async()=>{if(ens())return e("Demandez un nouveau lien à l’administration de l’établissement.");ov.style.display="none";try{if(window.seDeconnecter)await window.seDeconnecter()}catch(x){}if(ov)ov.style.display="";};
+  q("#v1").focus()}
+function tick(){try{
+  const E=ens();if(!conn()&&!E){if(localStorage.getItem(K))localStorage.removeItem(K);if(open){open=false;close()}return}
+  if(window.licExpire&&window.licExpire())return;if(E&&!(window.ensAuthOK&&window.ensAuthOK()))return;
+  if(ov||busy)return;const cfg=get(),l=lic();
+  if(document.getElementById("lock"))return;
+  if(!cfg||(!E&&l&&cfg.id&&cfg.id!==l.id)||(E&&cfg.t!==tok())){create();return}
+  if(!open&&Date.now()-last>DELAI_MIN*6e4)ask();
+  else if(!open&&!tick.init){tick.init=1;ask()}
+}catch(x){}}
+window.adminCodeAsk=function(cb){const cfg=get();if(!cfg||ens()||Date.now()<okUntil){cb();return}
+  const q=frame('<h2 style="margin:0 0 6px">Code administrateur</h2><div class="s" style="margin-bottom:10px">Saisissez votre mot de passe personnel pour ajouter ou modifier un élève.</div><input id="v1" type="password" autocomplete="current-password"><div class="err" id="ve" role="alert"></div><div class="btns"><button type="button" id="vok">Valider</button><button type="button" id="vno">Annuler</button></div>');
+  const e=t=>q("#ve").textContent=t,fin=()=>{okUntil=Date.now()+18e4;close();cb()};
+  const go=async()=>{if(busy)return;busy=true;try{if(await hash(q("#v1").value,ub(cfg.s))===cfg.h)fin();else{e("Code incorrect.");q("#v1").value=""}}catch(x){e("Erreur. Réessayez.")}busy=false};
+  q("#vok").onclick=go;q("#vno").onclick=close;q("#v1").onkeydown=ev=>{if(ev.key==="Enter")go()};q("#v1").focus()};
+["pointerdown","keydown","touchstart","scroll","click"].forEach(t=>document.addEventListener(t,()=>{if(!open)last=Date.now()},{passive:true,capture:true}));
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick()});
+window.verrouTick=tick;setInterval(tick,3000);setTimeout(tick,400);
 })();
 </script>
 </body>
