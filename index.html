@@ -548,6 +548,37 @@ function calc(n,coef){
   return{mc,mo,mp:mo!==null?mo*coef:null};
 }
 const resTxt=r=>"Moy. de classe "+fm(r.mc)+" · Moyenne "+fm(r.mo)+" · Coefficientée "+fm(r.mp);
+/* Fiche de notes Excel à envoyer aux enseignants (une par classe), au format du bouton « Importer des notes » */
+/* mot de passe de protection aléatoire, non conservé : personne n’a besoin de modifier les zones verrouillées */
+const mdpFeuille=()=>(0x1000+crypto.getRandomValues(new Uint16Array(1))[0]%0xEFFF).toString(16).toUpperCase();
+function xlsxFiche(rows,widths,lastRow){
+  const x=s=>String(s??"").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',R="http://schemas.openxmlformats.org/officeDocument/2006/relationships",M="http://schemas.openxmlformats.org/spreadsheetml/2006/main",CT="application/vnd.openxmlformats-officedocument.spreadsheetml.";
+  const cell=(v,i,j)=>{const ref="ABCDEFG"[j]+(i+1),st=i<3?1:i===3?2:j>=3?4:3;return typeof v==="number"?'<c r="'+ref+'" s="'+st+'"><v>'+v+'</v></c>':v===""?'<c r="'+ref+'" s="'+st+'"/>':'<c r="'+ref+'" s="'+st+'" t="inlineStr"><is><t>'+x(v)+'</t></is></c>'};
+  const sheet=H+'<worksheet xmlns="'+M+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="4" topLeftCell="A5" state="frozen"/></sheetView></sheetViews><cols>'+widths.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join("")+'</cols><sheetData>'+rows.map((r,i)=>'<row r="'+(i+1)+'">'+r.map((v,j)=>cell(v,i,j)).join("")+'</row>').join("")+'</sheetData><sheetProtection sheet="1" objects="1" scenarios="1" password="'+mdpFeuille()+'"/><conditionalFormatting sqref="D5:G'+lastRow+'"><cfRule type="expression" dxfId="0" priority="1"><formula>AND(D5&lt;&gt;"",IF(ISNUMBER(D5),OR(D5&lt;0,D5&gt;20),TRUE))</formula></cfRule></conditionalFormatting><dataValidations count="1"><dataValidation type="decimal" allowBlank="1" showErrorMessage="1" errorStyle="stop" errorTitle="Note non valable" error="Cette note n’est pas valable. Saisissez un nombre compris entre 0 et 20." sqref="D5:G'+lastRow+'"><formula1>0</formula1><formula2>20</formula2></dataValidation></dataValidations><pageSetup paperSize="9" fitToHeight="0"/></worksheet>';
+  const files={"[Content_Types].xml":H+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="'+CT+'sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="'+CT+'worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="'+CT+'styles+xml"/></Types>',
+   "_rels/.rels":H+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+R+'/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+   "xl/workbook.xml":H+'<workbook xmlns="'+M+'" xmlns:r="'+R+'"><sheets><sheet name="Notes" sheetId="1" r:id="rId1"/></sheets></workbook>',
+   "xl/_rels/workbook.xml.rels":H+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="'+R+'/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="'+R+'/styles" Target="styles.xml"/></Relationships>',
+   "xl/styles.xml":H+'<styleSheet xmlns="'+M+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf/><xf fontId="1" applyFont="1"/><xf fontId="1" borderId="1" applyFont="1" applyBorder="1"/><xf borderId="1" applyBorder="1"/><xf borderId="1" applyBorder="1" applyProtection="1"><protection locked="0"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="1"><dxf><font><b/><color rgb="FFFFFFFF"/></font><fill><patternFill patternType="solid"><bgColor rgb="FFC00000"/></patternFill></fill></dxf></dxfs></styleSheet>',
+   "xl/worksheets/sheet1.xml":sheet};
+  const enc=new TextEncoder(),crc=b=>{let c=-1;for(const v of b){c^=v;for(let k=0;k<8;k++)c=(c>>>1)^(0xEDB88320&-(c&1))}return(c^-1)>>>0};
+  const le=(n,o)=>Array.from({length:o},(_,i)=>(n>>>(8*i))&255),parts=[],dir=[];let off=0,dl=0;
+  for(const[name,txt]of Object.entries(files)){const n=enc.encode(name),d=enc.encode(txt),com=[...le(20,2),...le(0,2),...le(0,2),...le(0,2),...le(33,2),...le(crc(d),4),...le(d.length,4),...le(d.length,4),...le(n.length,2),...le(0,2)];
+    const loc=new Uint8Array([...le(0x04034b50,4),...com]),cen=new Uint8Array([...le(0x02014b50,4),...le(20,2),...com,...le(0,2),...le(0,2),...le(0,2),...le(0,4),...le(off,4)]);
+    parts.push(loc,n,d);dir.push(cen,n);off+=loc.length+n.length+d.length;dl+=cen.length+n.length}
+  const k=Object.keys(files).length,end=new Uint8Array([...le(0x06054b50,4),0,0,0,0,...le(k,2),...le(k,2),...le(dl,4),...le(off,4),0,0]);
+  return new Blob([...parts,...dir,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})}
+function ficheNotes(C,periode,matiere){
+  const els=db.eleves.filter(e=>e.classe===C.classe).sort(ENT.eleves.sort);if(!els.length)return null;
+  const rows=[[db.etab.nom||"Fiche de notes"],["Classe : "+C.classe+(periode?"   Période : "+periode:"")],["Matière : "+(matiere||"…………")+"   (notes de 0 à 20 ; une case rouge = note à corriger)"],["N°","Nom","Prénoms","Interro 1","Interro 2","Devoir","Compo"]].concat(els.map((e,i)=>[i+1,String(e.nom||"").toUpperCase(),e.prenom||"","","","",""]));
+  const propre=s=>String(s).normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^A-Za-z0-9]+/g,"-").replace(/^-|-$/g,"");
+  return{blob:xlsxFiche(rows,[6,24,30,11,11,11,11],rows.length),nom:"Notes-"+[C.classe,matiere,periode].filter(Boolean).map(propre).join("-")+".xlsx",rows}}
+function ficheTelecharger(){
+  const C=db.classes.find(c=>c.classe===nst.c),f=C&&ficheNotes(C,nst.p,nst.v==="s"?nst.m:"");
+  if(!f){$("#lead").textContent="Aucun élève dans cette classe : inscrivez d’abord les élèves.";return}
+  const u=URL.createObjectURL(f.blob),a=document.createElement("a");a.href=u;a.download=f.nom;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);
+  $("#lead").textContent="Fiche téléchargée : "+f.nom}
 function renderNotes(){if(ENS&&ensSt)$("#lead").textContent=ensSt;
   const C=db.classes.find(c=>c.classe===nst.c);
   const sel=(id,opts,val,ph)=>`<select id="${id}"><option value="">${ph}</option>${opts.map(o=>`<option ${o===val?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
@@ -556,10 +587,11 @@ function renderNotes(){if(ENS&&ensSt)$("#lead").textContent=ensSt;
   if(!ps.includes(nst.p))nst.p="";if(!ms.includes(nst.m))nst.m="";
   const pf=C&&nst.m?db.profs.find(p=>p.ens.includes(nst.m+"|"+nst.c)):null;
   const on="background:var(--accent);color:var(--on-accent)";
-  $("#tools").innerHTML=`<div class="ntools">${sel("nc",cls(),nst.c,"Classe…")}${sel("np",ps,nst.p,"Période…")}${nst.v==="s"?sel("nm",ms,nst.m,"Matière…")+`<input disabled aria-label="Professeur" placeholder="Professeur (automatique)" value="${esc(pf?pf.nom:(C&&nst.m?"Aucun professeur affecté à cette matière":""))}">`:""}<div class="nbtn"><button class="btnline" id="vs" style="${nst.v==="s"?on:""}">Saisie</button><button class="btnline" id="vm" style="${nst.v==="m"?on:""}">Moyennes et rangs</button></div>${nst.v==="s"&&C&&nst.p&&nst.m&&(ENS?ensOK(pf):admOK(pf))?`<button class="btnline" id="nimp">Importer des notes (Excel)</button>${ENS?`<button class="btnline" id="nfr">Ma fiche de relevé (PDF)</button>`:""}`:""}</div>`;
+  $("#tools").innerHTML=`<div class="ntools">${sel("nc",cls(),nst.c,"Classe…")}${sel("np",ps,nst.p,"Période…")}${nst.v==="s"?sel("nm",ms,nst.m,"Matière…")+`<input disabled aria-label="Professeur" placeholder="Professeur (automatique)" value="${esc(pf?pf.nom:(C&&nst.m?"Aucun professeur affecté à cette matière":""))}">`:""}<div class="nbtn"><button class="btnline" id="vs" style="${nst.v==="s"?on:""}">Saisie</button><button class="btnline" id="vm" style="${nst.v==="m"?on:""}">Moyennes et rangs</button></div>${!ENS&&C?`<button class="btnline" id="nfiche">📥 Fiche Excel pour les enseignants</button>`:""}${nst.v==="s"&&C&&nst.p&&nst.m&&(ENS?ensOK(pf):admOK(pf))?`<button class="btnline" id="nimp">Importer des notes (Excel)</button>${ENS?`<button class="btnline" id="nfr">Ma fiche de relevé (PDF)</button>`:""}`:""}</div>`;
   $("#nc").onchange=e=>{const v=e.target.value;commitNotes(()=>{nst.c=v;nst.i=0;render()})};$("#np").onchange=e=>{const v=e.target.value;commitNotes(()=>{nst.p=v;nst.i=0;render()})};
   if($("#nm"))$("#nm").onchange=e=>{const v=e.target.value;commitNotes(()=>{nst.m=v;nst.i=0;render()})};
   if($("#nimp"))$("#nimp").onclick=()=>commitNotes(openNImp);
+  if($("#nfiche"))$("#nfiche").onclick=ficheTelecharger;
   if($("#nfr"))$("#nfr").onclick=async()=>{const m0=nst.m,ids=new Set(db.eleves.filter(e=>e.classe===C.classe).map(e=>e.id)),SV={};try{const d=await syNotes();Object.keys(d||{}).forEach(k=>{const x=d[k];if(x&&x.m===m0&&ids.has(x.e))SV[x.e+"|"+x.p]=x})}catch(e){}const nm=(id,pe)=>{const a=SV[id+"|"+pe]||{},b=getN(id,m0,pe)||{},o={};["i1","i2","dv","cp"].forEach(f=>{o[f]=(b[f]!==undefined&&b[f]!=="")?b[f]:a[f]});return o};const d=listePDF(C,"fiche",m0,nm);if(!d){alert("Le module PDF n’a pas pu se charger. Réessayez.");return}d.save(("Fiche-"+C.classe+"-"+nst.m+".pdf").replace(/\s+/g,"-"))};
   $("#vs").onclick=()=>commitNotes(()=>{nst.v="s";render()});$("#vm").onclick=()=>commitNotes(()=>{nst.v="m";render()});
   const L=$("#list");L.oninput=notesInput;
@@ -2081,7 +2113,9 @@ function nParseRows(rows,first,pidx,clsKeys){
   rows.forEach(r=>{
     const c=Array.from(r||[],x=>String(x??"").trim());
     let s=0;while(s<c.length&&nnum(c[s]))s++; // numéro d'ordre éventuel en tête
-    const f=c.findIndex((x,i)=>i>=s&&nnum(x));
+    let f=c.findIndex((x,i)=>i>=s&&nnum(x));
+    const faux=Object.values(headerCols).filter(i=>c[i]&&!nnum(c[i])&&!nAbs(c[i]));
+    if(r!==header&&faux.length){const d=Math.min(...Object.values(headerCols));f=f<0?d:Math.min(f,d)}
     if(f<0)return;
     let last=-1;for(let i=s;i<f;i++)if(isName(c[i]))last=i;
     if(last<0)return;
@@ -2106,7 +2140,7 @@ function nParseRows(rows,first,pidx,clsKeys){
   }
   recs.forEach(({ident,c})=>{
     const vals={};
-    use.forEach(({col,key})=>{const x=c[col]||"";if(nnum(x))vals[key]=x.replace(",",".");else if(nAbs(x))vals[key]=""});
+    use.forEach(({col,key})=>{const x=c[col]||"";if(nnum(x))vals[key]=x.replace(",",".");else if(nAbs(x))vals[key]="";else if(x&&Object.keys(headerCols).length)vals[key]=x});
     out.push({ident,vals});
   });
   return out;
@@ -2412,7 +2446,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-05-correctif";
+var SN_BUILD="2026-12-05-fiche2";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
