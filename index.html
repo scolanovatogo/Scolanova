@@ -368,12 +368,47 @@ ENT.examen={h:"Examens",lead:"Examens blancs (avec saisie par les enseignants) e
 ENT.emploi={h:"Emplois",lead:"Paramètres, génération et tableaux de service.",need:()=>""};
 ENT.bulletin={h:"Bulletins",lead:"Bulletin de chaque élève : moyennes, rangs, appréciations et mention.",need:()=>""};
 ENT.notes={h:"Notes",lead:"Notes par classe, période et matière : les moyennes se calculent seules.",need:()=>""};
+/* Suivi de la saisie des notes (administrateur) */
+const SV_PER={t:[["1er trimestre","septembre – décembre",[8,0],[11,31]],["2e trimestre","janvier – mars",[0,1],[2,31]],["3e trimestre","avril – juillet",[3,1],[6,31]]],s:[["1er semestre","septembre – février",[8,0],[1,29]],["2e semestre","mars – juillet",[2,1],[6,31]]]};
+const svSt={t:null,s:null,open:new Set()};
+function svDef(k){const m=new Date().getMonth();return k==="t"?(m>=8?0:m<3?1:2):(m>=8||m<2?0:1)}
+function svTemps(k,i){const now=new Date(),y=now.getMonth()>=8?now.getFullYear():now.getFullYear()-1,P=SV_PER[k][i],at=(a,fin)=>{const an=a[0]>=8?y:y+1;if(!fin)return new Date(an,a[0],1);return new Date(an,a[0]+1,0,23,59)},d=at(P[2]),f=at(P[3],true);return Math.round(Math.max(0,Math.min(1,(now-d)/(f-d)))*100)}
+function svData(){
+  const F=["i1","i2","dv","cp"],idx=new Map(db.notes.map(n=>[n.e+"|"+n.m+"|"+n.p,n])),couverts=new Set();
+  const profs=db.profs.map(pr=>{let att=0,fait=0;const lignes=[];(pr.ens||[]).forEach(k=>{const[m,c]=k.split("|"),C=db.classes.find(x=>x.classe===c);if(!C)return;couverts.add(k);
+      const kp=cyc(C.niveau)===1?"t":"s",p=SV_PER[kp][svSt[kp]][0],els=db.eleves.filter(e=>e.classe===c).sort(ENT.eleves.sort);let n=0,complets=0;const manque=[],champs=[0,0,0,0];
+      els.forEach(e=>{const r=idx.get(e.id+"|"+m+"|"+p)||{};let q=0;F.forEach((f,j)=>{if(nn(r[f])!=null){q++;champs[j]++}});n+=q;if(q===4)complets++;else manque.push(e.nom.toUpperCase()+" "+e.prenom+" ("+q+"/4)")});
+      att+=els.length*4;fait+=n;lignes.push({m,c,p,els:els.length,att:els.length*4,fait:n,complets,manque,champs})});
+    return{id:pr.id,nom:((pr.fam||pr.nom||"")+" "+(pr.pre||"")).trim(),att,fait,lignes:lignes.sort((a,b)=>a.c.localeCompare(b.c)||a.m.localeCompare(b.m))}});
+  const libres=[];db.classes.forEach(C=>db.matieres.filter(x=>x.niveau===C.niveau).forEach(x=>{if(!couverts.has(x.matiere+"|"+C.classe))libres.push(x.matiere+" ("+C.classe+")")}));
+  return{profs,libres}}
+const svPct=(f,a)=>a?Math.floor(f*100/a):null;
+function svBarre(p){if(p==null)return'<div class="s">Aucun élève à noter</div>';const col=p>=100?"#1e7d3c":p>=50?"#b86e00":"#b3261e";return'<div style="display:flex;align-items:center;gap:8px;margin-top:4px"><div style="flex:1;height:10px;border-radius:6px;background:var(--line);overflow:hidden"><div style="width:'+p+'%;height:100%;background:'+col+'"></div></div><b style="min-width:44px;text-align:right;color:'+col+'">'+p+' %</b></div>'}
+function renderSuivi(){
+  if(ENS){tab="menu";return render()}
+  const L=$("#list");L.classList.add("plain");
+  ["t","s"].forEach(k=>{if(svSt[k]==null)svSt[k]=svDef(k)});
+  const aT=db.classes.some(c=>cyc(c.niveau)===1),aS=db.classes.some(c=>cyc(c.niveau)!==1);
+  const sel=k=>'<select id="sv_'+k+'" aria-label="'+(k==="t"?"Trimestre":"Semestre")+'">'+SV_PER[k].map((x,i)=>'<option value="'+i+'" '+(i===svSt[k]?"selected":"")+'>'+x[0]+' ('+x[1]+')</option>').join("")+'</select>';
+  $("#tools").innerHTML=(aT||!aS?sel("t"):"")+(aS?sel("s"):"")+'<button type="button" class="btnline" id="sv_maj">Actualiser</button>';
+  ["t","s"].forEach(k=>{const e=$("#sv_"+k);if(e)e.onchange=()=>{svSt[k]=+e.value;render()}});$("#sv_maj").onclick=()=>render();
+  const D=svData(),att=D.profs.reduce((a,p)=>a+p.att,0),fait=D.profs.reduce((a,p)=>a+p.fait,0),box='<li class="bul" style="padding:14px 16px;margin-bottom:10px">';
+  const temps=[];if(aT||!aS)temps.push(SV_PER.t[svSt.t][0]+" : "+svTemps("t",svSt.t)+" % du temps écoulé");if(aS)temps.push(SV_PER.s[svSt.s][0]+" : "+svTemps("s",svSt.s)+" % du temps écoulé");
+  let h=box+'<b>Ensemble des enseignants</b>'+svBarre(svPct(fait,att))+'<div class="s">'+fait+' note(s) saisie(s) sur '+att+' attendues (Interro 1, Interro 2, Devoir, Compo)<br>'+temps.join("<br>")+'</div></li>';
+  if(!D.profs.length)h+='<li class="hint">Ajoutez d’abord les professeurs avec leurs matières et leurs classes.</li>';
+  D.profs.sort((a,b)=>(svPct(a.fait,a.att)??101)-(svPct(b.fait,b.att)??101)||a.nom.localeCompare(b.nom)).forEach(p=>{
+    h+=box+'<b>'+esc(p.nom)+'</b>'+svBarre(svPct(p.fait,p.att))+'<div class="s">'+p.fait+' / '+p.att+' notes · '+p.lignes.length+' enseignement(s)</div><details data-sv="'+p.id+'" '+(svSt.open.has(String(p.id))?"open":"")+'><summary style="cursor:pointer;padding:8px 0">Voir ses classes et ses élèves</summary>'+p.lignes.map(l=>'<div style="border-top:1px solid var(--line);padding:8px 0"><b>'+esc(l.c)+' · '+esc(l.m)+'</b> <span class="s">'+esc(l.p)+'</span>'+svBarre(svPct(l.fait,l.att))+'<div class="s">'+l.complets+' / '+l.els+' élève(s) complets · Interro 1 : '+l.champs[0]+' · Interro 2 : '+l.champs[1]+' · Devoir : '+l.champs[2]+' · Compo : '+l.champs[3]+'</div>'+(l.manque.length?'<details><summary class="s" style="cursor:pointer">Élèves incomplets ('+l.manque.length+')</summary><div class="s">'+l.manque.map(esc).join("<br>")+'</div></details>':"")+'</div>').join("")+'</details></li>'});
+  if(D.libres.length)h+=box+'<b>Matières sans professeur ('+D.libres.length+')</b><div class="s">Elles ne sont comptées dans aucun pourcentage : '+D.libres.map(esc).join(", ")+'</div></li>';
+  L.innerHTML=h;
+  L.querySelectorAll("details[data-sv]").forEach(d=>d.ontoggle=()=>{d.open?svSt.open.add(d.dataset.sv):svSt.open.delete(d.dataset.sv)});
+}
+ENT.suivi={h:"Suivi de la saisie",lead:"Progression de chaque enseignant, par période. Réservé à l’administrateur.",need:()=>""};
 function render(){
   $("#tools").className=tab==="eleves"?"tools students-tools":"tools";
   {const bk=$("#back");if(bk)bk.hidden=ENS||tab==="menu"}
   const E=ENT[tab],need=E.need();$("#list").className="list";$("#h").textContent=E.h+(ENS&&db.etab&&db.etab.nom?" · "+db.etab.nom:"");$("#lead").textContent=E.lead;
   $("#nav").innerHTML=ENS?ORDER.map((k,i)=>`<button role="tab" data-t="${k}" aria-selected="${k===tab}"><b>${i+1}</b>${ENT[k].h}${db[k]?" ("+db[k].length+")":""}</button>`).join(""):(tab==="menu"?"":'<button role="tab" data-t="menu" aria-selected="false"><b>☰</b>Menu</button>');$("#nav").style.display=(!ENS&&tab==="menu")?"none":"";
-  if(tab==="menu"||tab==="listes"||tab==="accueil"||tab==="notes"||tab==="bulletin"||tab==="stats"||tab==="examen"||tab==="emploi"){$("#add").style.display="none";return tab==="menu"?renderMenu():tab==="listes"?renderListes():tab==="emploi"?renderEmploi():tab==="examen"?(ENS?renderExamENS():renderExamen()):tab==="accueil"?renderAccueil():tab==="notes"?renderNotes():tab==="stats"?renderStats():renderBulletin()}
+  if(tab==="menu"||tab==="listes"||tab==="accueil"||tab==="notes"||tab==="bulletin"||tab==="stats"||tab==="examen"||tab==="emploi"||tab==="suivi"){$("#add").style.display="none";return tab==="suivi"?renderSuivi():tab==="menu"?renderMenu():tab==="listes"?renderListes():tab==="emploi"?renderEmploi():tab==="examen"?(ENS?renderExamENS():renderExamen()):tab==="accueil"?renderAccueil():tab==="notes"?renderNotes():tab==="stats"?renderStats():renderBulletin()}
   $("#tools").innerHTML=tab==="eleves"?`<input id="q" type="search" placeholder="Nom, prénom ou matricule" value="${esc(q)}"><select id="fc" aria-label="Classe"><option value="">Toutes</option>${cls().map(c=>`<option ${c===fc?"selected":""}>${esc(c)}</option>`).join("")}</select><button class="btnline" id="paste">Coller une liste</button><button class="btnline" id="abd">Déclarer un abandon</button><button class="btnline" id="arb">${showArch?"Masquer les archives":"Archives ("+(db.archives||[]).length+")"}</button>`:"";
   let rows=[...db[tab]];
   if(tab==="eleves"){const s=q.trim().toLowerCase();rows=rows.filter(r=>(!fc||r.classe===fc)&&(!s||(r.nom+" "+r.prenom).toLowerCase().includes(s)||matriculeAffiche(r.matricule).includes(s)||String(r.matricule??"").includes(s)))}
@@ -1933,10 +1968,11 @@ function openWipe_o(){const d=document.createElement("dialog");d.style.cssText="
 function renderMenu(){
   const L=$("#list");L.classList.add("plain");$("#tools").innerHTML="";
   const it=[["accueil","🏫","Établissement","Nom, logo, directeur, accès"],["classes","🏷️","Classes",db.classes.length+" classe(s)"],["matieres","📚","Matières",db.matieres.length+" matière(s)"],["profs","👨‍🏫","Professeurs",db.profs.length+" professeur(s)"],["eleves","🎓","Élèves",db.eleves.length+" élève(s)"],["notes","✍️","Saisie des notes","Par classe et matière"],["bulletin","📄","Bulletins","Affichage et PDF"],["stats","📊","Statistiques","Résultats par classe"],["examen","📝","Examens blancs","Notes et classement"],["emploi","🗓️","Emplois du temps","Génération et PDF"],["listes","📋","Listes de classe","Fiches de relevé de notes"]];
+  if(!ENS)it.splice(6,0,["suivi","📈","Suivi de la saisie","Administrateur"]);
   L.innerHTML='<li class="mg">'+it.map(i=>`<button type="button" class="mbtn" data-t="${i[0]}"><span class="mi">${i[1]}</span><b>${i[2]}</b><span class="s">${i[3]}</span></button>`).join("")+"</li>"+((window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone?"":'<li style="list-style:none;padding:18px 12px 0"><button type="button" class="btnline" id="pwa_btn" style="width:100%">📲 Installer l’application</button></li>')+'<li style="list-style:none;padding:18px 12px 4px"><button type="button" class="btnline" id="wipe" style="width:100%;border-color:#b3261e;color:#b3261e">🗑️ Effacer des données…</button></li>'+(!ENS&&window.licConnecte&&window.licConnecte()?'<li style="list-style:none;padding:4px 12px 12px"><button type="button" class="btnline" id="logout" style="width:100%">🚪 Se déconnecter</button></li>':"");
   $("#wipe").onclick=openWipe;if($("#logout"))$("#logout").onclick=seDeconnecter;
   if($("#pwa_btn"))$("#pwa_btn").onclick=()=>{if(window.pwaInstall)window.pwaInstall()};
-  L.querySelectorAll(".mbtn").forEach(b=>b.onclick=()=>{const dest=b.dataset.t;if(OUTPUT_TABS.has(dest)&&!requireLicensedOutput(({bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF"})[dest]))return;tab=dest;q="";fc="";render();scrollTo(0,0)});
+  L.querySelectorAll(".mbtn").forEach(b=>b.onclick=()=>{const dest=b.dataset.t;if(OUTPUT_TABS.has(dest)&&!requireLicensedOutput(({bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF"})[dest]))return;const aller=()=>{tab=dest;q="";fc="";render();scrollTo(0,0)};if(dest==="suivi"&&window.adminCodeAsk)window.adminCodeAsk(aller,true,"Saisissez votre mot de passe personnel pour voir le suivi de la saisie.");else aller()});
 }
 const lst={c:"",m:""};
 function listeRows(C){return db.eleves.filter(e=>e.classe===C.classe).sort(ENT.eleves.sort)}
@@ -2374,7 +2410,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-05-guide2";
+var SN_BUILD="2026-12-05-suivi";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
