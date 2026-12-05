@@ -1493,9 +1493,11 @@ function startSyncRetry(){
   setInterval(()=>{syncNow();if(!document.hidden)dsRun()},30000);netBar();syncNow();setTimeout(()=>{dsRun();dsAskKd()},2500)}
 async function pullNotes(){
   const d=await syNotes();db.seen=db.seen||{};let n=0,badv=0;
+  /* après un effacement : les notes déjà présentes sur le serveur sont marquées « vues » et ne reviennent pas */
+  if(db.purgeNotes){Object.keys(d).forEach(k=>{const x=d[k];if(x&&x.p!=="EXB")db.seen[k]=JSON.stringify([x.i1,x.i2,x.dv,x.cp])});delete db.purgeNotes;save()}
   Object.keys(d).forEach(k=>{const x=d[k];if(!x||x.e==null)return;const sig=JSON.stringify([x.i1,x.i2,x.dv,x.cp]);if(db.seen[k]===sig)return;
     if(x.p==="EXB"){const mm=/^xb(\d+)-(.+)$/.exec(String(x.e)),ex=mm&&db.exams.find(y=>y.id===+mm[1]);if(ex&&ex.open===true&&xMats(ex).some(a=>a.n===x.m)&&xCands(ex).some(c=>c.k===mm[2])){if(x.cp!==undefined&&x.cp!==""){if(noteValide(x.cp)){const N=ex.notes[mm[2]]=ex.notes[mm[2]]||{};N[x.m]=String(x.cp).trim().replace(",",".");db.seen[k]=sig;n++}else badv++}else db.seen[k]=sig}return}
-    let r=getN(x.e,x.m,x.p);if(!r){r={e:x.e,m:x.m,p:x.p,i1:"",i2:"",dv:"",cp:""};db.notes.push(r)}
+    if(!db.eleves.some(y=>y.id===x.e))return;let r=getN(x.e,x.m,x.p);if(!r){r={e:x.e,m:x.m,p:x.p,i1:"",i2:"",dv:"",cp:""};db.notes.push(r)}
     ["i1","i2","dv","cp"].forEach(f=>{if(x[f]!==undefined&&x[f]!==""){if(noteValide(x[f]))r[f]=x[f];else badv++}});db.seen[k]=sig;n++});
   if(n){dsApplying=true;try{save()}finally{dsApplying=false}if(!(tab==="notes"&&nst.d)&&!(tab==="examen"&&document.activeElement&&document.activeElement.classList&&document.activeElement.classList.contains("ni"))&&!(tab==="examen"&&document.getElementById("xlk")&&document.getElementById("xlk").style.display===""))render();setTimeout(()=>{const l=$("#lead");if(l)l.textContent=n+" note(s) reçue(s) des enseignants."},0)}
   if(notesBad||badv)setTimeout(()=>{const l=$("#lead");if(l)l.textContent=(notesBad?notesBad+" note(s) ignorée(s) : non chiffrées ou non conformes. ":"")+(badv?badv+" valeur(s) hors de 0 à 20 reçue(s) des enseignants : ignorée(s). Demandez à l’enseignant de corriger et de renvoyer.":"")},0);
@@ -1947,7 +1949,7 @@ function doWipe(s){const has=k=>s.includes(k);
   if(has("classes")){db.classes=[];s.push("eleves");db.profs.forEach(p=>{p.ens=[];p.titulaire=""})}
   if(has("matieres")){db.matieres=[];s.push("notes");db.profs.forEach(p=>{p.ens=[]})}
   if(has("eleves")){db.eleves=[];s.push("notes")}
-  if(has("notes")){db.notes=[];db.recl={};db.seen={}}
+  if(has("notes")){db.notes=[];db.recl={};db.purgeNotes=true}
   if(has("profs")){db.profs=[];s.push("edtres")}
   if(has("exams")){db.exams=[];db.nat={}}
   if(has("edt"))db.edt={refus:{},apm:{},jum:false,res:null};else if(has("edtres")||has("classes")||has("matieres"))db.edt&&(db.edt.res=null);
@@ -1962,8 +1964,8 @@ function openWipe_o(){const d=document.createElement("dialog");d.style.cssText="
   q("#wp_y").onclick=async()=>{const s=bx.filter(b=>b.checked).map(b=>b.value);if(!s.length){q("#wp_e").textContent="Cochez au moins un élément.";return}
     const all=s.length===WIPE.length,names=WIPE.filter(w=>s.includes(w[0])).map(w=>w[1].toLowerCase());f();
     if(!await confirmUI(all?"Effacer TOUTES les données de cet appareil ? Cette action est définitive.":"Effacer définitivement : "+names.join(", ")+" ? Cette action est définitive.","Oui, effacer"))return;
-    if(all){const sv=db.sync;db=seed();db.exams=[];db.nat={};db.edt={refus:{},apm:{},jum:false,res:null};if(sv)db.sync=sv}else doWipe(s);
-    save();render();setTimeout(()=>{const l=$("#lead");if(l)l.textContent="Données effacées : "+(all?"tout":names.join(", "))+"."},0)};
+    if(all){const sv=db.sync,vu=db.seen;db=seed();db.exams=[];db.nat={};db.edt={refus:{},apm:{},jum:false,res:null};if(sv){db.sync=sv;db.seen=vu||{};db.purgeNotes=true}}else doWipe(s);
+    save();render();if(db.purgeNotes&&db.sync&&db.sync.key&&DB_URL&&window.licKt&&window.licKt())pullNotes().catch(()=>{});setTimeout(()=>{const l=$("#lead");if(l)l.textContent="Données effacées : "+(all?"tout":names.join(", "))+"."},0)};
   d.showModal()}
 function renderMenu(){
   const L=$("#list");L.classList.add("plain");$("#tools").innerHTML="";
@@ -2410,7 +2412,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-05-suivi";
+var SN_BUILD="2026-12-05-correctif";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
@@ -2486,9 +2488,10 @@ async function create(){
 async function ask(){
   const cfg=get();open=true;const b=!!(cfg.c&&await bioOK()),q=frame('<h2 style="margin:0 0 6px">Application verrouillée</h2><div class="s" style="margin-bottom:10px">'+(ens()?(cfg.n||""):((lic()&&(lic().nom||lic().id))||"")).replace(/[<>&]/g,"")+'<br>Saisissez votre mot de passe personnel.</div><input id="v1" type="password" autocomplete="current-password"><div class="err" id="ve" role="alert"></div><div class="btns"><button type="button" id="vok">Déverrouiller</button>'+(b?'<button type="button" id="vbio">Empreinte / visage</button>':'')+'</div><button type="button" class="lnk" id="vf">Mot de passe oublié ?</button>');
   const e=t=>q("#ve").textContent=t;
-  const go=async()=>{if(busy)return;busy=true;try{const h=await hash(q("#v1").value,ub(cfg.s));if(h===cfg.h)unlock();else{e("Mot de passe incorrect.");q("#v1").value=""}}catch(x){e("Erreur. Réessayez.")}busy=false};
+  const go=async()=>{if(busy)return;busy=true;try{const h=await hash(q("#v1").value,ub(cfg.s));if(h===cfg.h){if(q("#vact")&&q("#vact").checked)await bioCreer(cfg);unlock()}else{e("Mot de passe incorrect.");q("#v1").value=""}}catch(x){e("Erreur. Réessayez.")}busy=false};
   q("#vok").onclick=go;q("#v1").onkeydown=ev=>{if(ev.key==="Enter")go()};
   if(b){const bio=async()=>{try{const r=await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:"public-key",id:ub(cfg.c)}],userVerification:"required",timeout:60000}});if(r)unlock()}catch(x){}};q("#vbio").onclick=bio;bio()}
+  if(!cfg.c)bioProposer(cfg,q);
   q("#vf").onclick=async()=>{if(ens())return e("Demandez un nouveau lien à l’administration de l’établissement.");ov.style.display="none";try{if(window.seDeconnecter)await window.seDeconnecter()}catch(x){}if(ov)ov.style.display="";};
   q("#v1").focus()}
 function tick(){try{
@@ -2500,11 +2503,14 @@ function tick(){try{
   if(!open&&Date.now()-last>DELAI_MIN*6e4)ask();
   else if(!open&&!tick.init){tick.init=1;ask()}
 }catch(x){}}
+async function bioCreer(cfg){try{const l=lic(),cr=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:"ScolaNova"},user:{id:rnd(16),name:cfg.id||"utilisateur",displayName:(l&&l.nom)||"ScolaNova"},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required"},timeout:60000}});if(cr){cfg.c=b64(cr.rawId);put(cfg)}}catch(x){}}
+async function bioLire(cfg){try{return !!await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:"public-key",id:ub(cfg.c)}],userVerification:"required",timeout:60000}})}catch(x){return false}}
+async function bioProposer(cfg,q){if(!(await bioOK())||!q("#v1"))return false;if(cfg.c){const bt=document.createElement("button");bt.type="button";bt.id="vbio";bt.textContent="Empreinte / visage";q("#vok").after(bt);return true}const lb=document.createElement("label");lb.style.cssText="display:flex;gap:8px;align-items:center;margin:4px 0 10px";lb.innerHTML='<input id="vact" type="checkbox" style="width:auto;margin:0"> Activer l’empreinte / le visage sur cet appareil';q("#ve").before(lb);return false}
 window.adminCodeAsk=function(cb,force,msg){const cfg=get();if(!cfg||ens()||(!force&&Date.now()<okUntil)){cb();return}
   const q=frame('<h2 style="margin:0 0 6px">Code administrateur</h2><div class="s" style="margin-bottom:10px">'+(msg||"Saisissez votre mot de passe personnel pour ajouter ou modifier un élève.")+'</div><input id="v1" type="password" autocomplete="current-password"><div class="err" id="ve" role="alert"></div><div class="btns"><button type="button" id="vok">Valider</button><button type="button" id="vno">Annuler</button></div>');
   const e=t=>q("#ve").textContent=t,fin=()=>{okUntil=Date.now()+18e4;close();cb()};
-  const go=async()=>{if(busy)return;busy=true;try{if(await hash(q("#v1").value,ub(cfg.s))===cfg.h)fin();else{e("Code incorrect.");q("#v1").value=""}}catch(x){e("Erreur. Réessayez.")}busy=false};
-  q("#vok").onclick=go;q("#vno").onclick=close;q("#v1").onkeydown=ev=>{if(ev.key==="Enter")go()};q("#v1").focus()};
+  const go=async()=>{if(busy)return;busy=true;try{if(await hash(q("#v1").value,ub(cfg.s))===cfg.h){if(q("#vact")&&q("#vact").checked)await bioCreer(cfg);fin()}else{e("Code incorrect.");q("#v1").value=""}}catch(x){e("Erreur. Réessayez.")}busy=false};
+  q("#vok").onclick=go;q("#vno").onclick=close;q("#v1").onkeydown=ev=>{if(ev.key==="Enter")go()};q("#v1").focus();bioProposer(cfg,q).then(a=>{if(a)q("#vbio").onclick=async()=>{if(await bioLire(cfg))fin();else e("Empreinte non reconnue. Saisissez le mot de passe.")}})};
 ["pointerdown","keydown","touchstart","scroll","click"].forEach(t=>document.addEventListener(t,()=>{if(!open)last=Date.now()},{passive:true,capture:true}));
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick()});
 window.adminCodeVerify=async pw=>{const cfg=get();if(!cfg||ens())return false;try{return await hash(pw,ub(cfg.s))===cfg.h}catch(e){return false}};window.verrouTick=tick;setInterval(tick,3000);setTimeout(tick,400);
