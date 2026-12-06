@@ -496,7 +496,7 @@ $("#form").addEventListener("submit",async e=>{
     else{const n=fd.get("niveau");if(!n)return err("Choisissez un niveau.");db.classes.push({id:db.seq++,classe:nextName(n),niveau:n,cycle:cyc(n),passage:fd.get("passage")||10})}
   }else if(tab==="profs"){
     const fam=(fd.get("fam")||"").trim().replace(/\s+/g," ").toUpperCase(),pre=(fd.get("pre")||"").trim().replace(/\s+/g," ");o={fam,pre,nom:(fam+" "+pre).trim(),titulaire:fd.get("titulaire")||""};if(!fam)return err("Le nom de famille est obligatoire.");
-    db.profs.forEach(p=>{if(p!==cur)p.ens=p.ens.filter(k=>!tmp.take.includes(k))});o.ens=tmp.ens;
+    db.profs.forEach(p=>{if(p!==cur)p.ens=p.ens.filter(k=>!tmp.take.includes(k))});{const av=new Set((cur&&cur.ens)||[]);db.ensT=db.ensT||{};tmp.ens.forEach(k=>{if(!av.has(k))db.ensT[k]=Date.now()})}o.ens=tmp.ens;
     if(cur)Object.assign(cur,o);else db.profs.push({id:db.seq++,...o});
   }else{
     for(const f of E.f){o[f.k]=(fd.get(f.k)||"").toString().trim();if(f.req&&!o[f.k])return err("Le champ « "+f.l+" » est obligatoire.")}
@@ -1387,7 +1387,7 @@ function netBar(flash,ftxt){
 const adminSync=()=>!ENS&&db&&db.sync&&db.sync.key&&DB_URL&&window.licOK&&window.licOK()&&window.licKt&&!!window.licKt();
 async function flushRef(){
   if(!adminSync())return;if(navigator.onLine===false){netBar();return}
-  const d0=dirty;try{await syncRef();markClean(d0)}catch(e){netBar()}}
+  const d0=dirty;try{if(dsOn()&&!await dsRun())return;await syncRef();markClean(d0)}catch(e){netBar()}}
 function syncNow(){
   if(navigator.onLine===false||!syncPending())return;
   if(ENS){if(!ensBusy)ensPush();return}
@@ -1419,39 +1419,196 @@ async function dsUnpack(o){
   /* Compatibilité : les anciennes sauvegardes en clair restent lisibles, mais les prochaines synchronisations seront chiffrées. */
   if(!o.z)return JSON.parse(o.d);if(!window.DecompressionStream)throw new Error("navigateur");
   const bin=atob(o.d),u=Uint8Array.from(bin,ch=>ch.charCodeAt(0));return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text())}
+/*FUSION-BEGIN*/
+/* Fusion à trois versions : base (dernier état commun), cet appareil, serveur. Les travaux s'ajoutent ; une suppression n'est
+   reprise que si l'autre côté n'a pas touché à l'élément. Deux notes différentes dans la même case : celle du serveur est gardée,
+   l'autre est conservée dans db.conflits pour que l'administration choisisse. */
+const DSB="scolanova-dsbase";
+const mgBaseGet=()=>{try{return JSON.parse(localStorage.getItem(DSB)||"null")}catch(e){return null}};
+const mgBaseSet=d=>{try{const c=Object.assign({},d);delete c.sync;localStorage.setItem(DSB,JSON.stringify(c))}catch(e){try{localStorage.removeItem(DSB)}catch(x){}}};
+const mgS=v=>JSON.stringify(v,(k,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,i)=>(o[i]=x[i],o),{}):x);
+const mgEq=(a,b)=>mgS(a)===mgS(b);
+const mgObj=v=>!!v&&typeof v==="object"&&!Array.isArray(v);
+const mgVide=v=>v===undefined||v===null||v==="";
+const mgTxt=v=>String(v??"").trim().replace(/\s+/g," ").toLowerCase();
+const mgNat={classes:x=>mgTxt(x.classe),matieres:x=>mgTxt(x.niveau)+"|"+mgTxt(x.matiere),profs:x=>mgTxt(x.nom),eleves:x=>[x.nom,x.prenom,x.classe,x.naissance].map(mgTxt).join("|"),exams:x=>mgTxt(x.type)+"|"+mgTxt(x.session)};
+function mgVal(b,l,r){
+  if(mgEq(l,r))return r;
+  if(b!==undefined){if(mgEq(l,b))return r;if(mgEq(r,b))return l}
+  if(mgObj(l)&&mgObj(r)){const out={};new Set([...Object.keys(r),...Object.keys(l)]).forEach(k=>{const v=mgVal(mgObj(b)?b[k]:undefined,l[k],r[k]);if(v!==undefined)out[k]=v});return out}
+  if(Array.isArray(l)&&Array.isArray(r))return mgSet(Array.isArray(b)?b:[],l,r);
+  if(mgVide(r))return l===undefined?r:l;
+  return r}
+/* listes sans identifiant (enseignements, candidats extérieurs, archives…) */
+function mgSet(b,l,r){const S=a=>new Set(a.map(mgS)),B=S(b),L=S(l),R=S(r);
+  const out=r.filter(x=>{const s=mgS(x);return L.has(s)||!B.has(s)});
+  l.forEach(x=>{const s=mgS(x);if(!R.has(s)&&!B.has(s))out.push(x)});return out}
+function mgMerge(base,local,remote){
+  const L=JSON.parse(JSON.stringify(local)),R=JSON.parse(JSON.stringify(remote)),B=base?JSON.parse(JSON.stringify(base)):null;delete L.sync;delete R.sync;
+  const infos=[];let seq=Math.max(+L.seq||1,+R.seq||1);
+  [L,R,B||{}].forEach(d=>["classes","matieres","profs","eleves","exams"].forEach(c=>(d[c]||[]).forEach(x=>{if(+x.id>=seq)seq=+x.id+1})));
+  /* 1. Deux appareils peuvent avoir créé des éléments différents avec le même numéro interne : on renumérote ceux de cet appareil. */
+  const maps={};
+  ["classes","matieres","profs","eleves","exams"].forEach(c=>{
+    const la=L[c]=L[c]||[],ra=R[c]=R[c]||[],bi=new Set(((B&&B[c])||[]).map(x=>x.id)),nat=mgNat[c],map=maps[c]=new Map();
+    const rById=new Map(ra.map(x=>[x.id,x])),pris=new Set();
+    const neufsR=ra.filter(x=>!bi.has(x.id));
+    const neufs=la.filter(x=>!bi.has(x.id));
+    const cible=new Map();
+    const NOM={classes:"classe",matieres:"matière",profs:"professeur",eleves:"élève",exams:"examen"}[c],lib=x=>c==="eleves"?x.nom+" "+x.prenom:c==="classes"?x.classe:c==="matieres"?x.matiere+" ("+x.niveau+")":c==="profs"?x.nom:x.type;
+    neufs.forEach(x=>{const m=rById.get(x.id);if(m&&!bi.has(m.id)&&nat(m)===nat(x)){cible.set(x,m.id);pris.add(m.id);infos.push("Doublon réuni ("+NOM+") : "+lib(x)+".")}});
+    neufs.forEach(x=>{if(cible.has(x))return;const m=neufsR.find(y=>!pris.has(y.id)&&nat(y)===nat(x));
+      if(m){cible.set(x,m.id);pris.add(m.id);infos.push("Doublon réuni ("+NOM+") : "+lib(x)+".")}else if(rById.has(x.id))cible.set(x,seq++)});
+    cible.forEach((id,x)=>{if(id!==x.id){map.set(x.id,id);x.id=id}});
+  });
+  const em=maps.eleves,id=v=>em.has(v)?em.get(v):v;
+  if(em.size){
+    (L.notes||[]).forEach(n=>{n.e=id(n.e)});
+    (L.archives||[]).forEach(a=>{(a.notes||[]).forEach(n=>{n.e=id(n.e)});a.id=id(a.id)});
+    (L.exams||[]).forEach(x=>{const N={};Object.entries(x.notes||{}).forEach(([k,v])=>{const m=/^i(\d+)$/.exec(k);N[m?"i"+id(+m[1]):k]=v});x.notes=N});
+    const cles=o=>{const out={};Object.entries(o||{}).forEach(([k,v])=>{out[/^\d+$/.test(k)?id(+k):k]=v});return out};
+    Object.keys(L.bonus||{}).forEach(k=>{L.bonus[k]=cles(L.bonus[k])});
+    Object.values(L.recl||{}).forEach(o=>["fr","cl","ann"].forEach(f=>{if(o&&o[f])o[f]=cles(o[f])}));
+  }
+  if(maps.profs.size&&L.edt&&L.edt.refus){const o={};Object.entries(L.edt.refus).forEach(([k,v])=>{o[maps.profs.get(+k)??k]=v});L.edt.refus=o}
+  if(maps.exams.size){const o={};Object.entries(L.xn||{}).forEach(([k,v])=>{o[k]=v});L.xn=o}
+  /* 2. fusion */
+  const M={};
+  const parId=c=>{const bm=new Map(((B&&B[c])||[]).map(x=>[x.id,x])),lm=new Map(L[c].map(x=>[x.id,x])),out=[],vus=new Set();
+    R[c].forEach(r=>{vus.add(r.id);const l=lm.get(r.id),b=bm.get(r.id);
+      if(l)out.push(mgVal(b,l,r));else if(!b||!mgEq(b,r))out.push(r)});
+    L[c].forEach(l=>{if(vus.has(l.id))return;const b=bm.get(l.id);if(!b||!mgEq(b,l))out.push(l)});
+    return out};
+  ["classes","matieres","profs","eleves","exams"].forEach(c=>{M[c]=parId(c)});
+  /* candidats extérieurs ajoutés des deux côtés à un même examen : leurs notes suivent leur nouvelle place */
+  M.exams.forEach(x=>{const l=L.exams.find(y=>y.id===x.id),r=R.exams.find(y=>y.id===x.id);if(!l||!r||!l.ext)return;
+    const N={};Object.entries(x.notes||{}).forEach(([k,v])=>{if(!/^x\d+$/.test(k))N[k]=v});
+    const b=B&&(B.exams||[]).find(y=>y.id===x.id);
+    (x.ext||[]).forEach((c,i)=>{const s=mgS(c),at=d=>{if(!d||!d.ext)return undefined;const j=d.ext.findIndex(y=>mgS(y)===s);return j<0?undefined:(d.notes||{})["x"+j]};const v=mgVal(at(b),at(l),at(r));if(v!==undefined)N["x"+i]=v});
+    x.notes=N});
+  /* enseignement (matière|classe) attribué à deux professeurs : le plus récent remplace l'ancien ; l'ancien administrateur est averti (avis) */
+  {const T={};[B&&B.ensT,L.ensT,R.ensT].forEach(o=>Object.entries(o||{}).forEach(([k,v])=>{if(!(T[k]>=v))T[k]=v}));M.ensT=T;
+   const mine=mgDev(),has=(d,k)=>(d.profs||[]).find(p=>(p.ens||[]).includes(k)),av=[];
+   const vu=new Map();
+   M.profs.forEach(p=>{(p.ens||[]).forEach(k=>{if(!vu.has(k))vu.set(k,[]);vu.get(k).push(p)})});
+   vu.forEach((ps,k)=>{if(ps.length<2)return;
+     const tl=(L.ensT||{})[k]||0,tr=(R.ensT||{})[k]||0,loc=tl>tr,src=loc?L:R,w0=has(src,k),win=(w0&&ps.find(p=>p.id===w0.id))||ps[ps.length-1];
+     ps.forEach(p=>{if(p!==win)p.ens=p.ens.filter(x=>x!==k)});
+     ps.filter(p=>p!==win).forEach(old=>{infos.push("« "+k.replace("|"," - ")+" » : "+win.nom+" (plus récent) remplace "+old.nom+".");av.push({k,a:old.nom,n:win.nom,t:Date.now(),par:loc?mine:""})})});
+   if(av.length)M.avis=[...(M.avis||[]),...av]}
+  /* 3. notes : case par case */
+  const nk=n=>n.e+"~"+n.m+"~"+n.p,idx=a=>new Map((a||[]).map(n=>[nk(n),n]));
+  const bn=idx(B&&B.notes),ln=idx(L.notes),rn=idx(R.notes),F=["i1","i2","dv","cp"],conf=[];
+  M.notes=[];const ids=new Set(M.eleves.map(e=>e.id));
+  new Set([...rn.keys(),...ln.keys()]).forEach(k=>{
+    const l=ln.get(k),r=rn.get(k),b=bn.get(k),one=l||r;if(!ids.has(one.e))return;
+    if(!l||!r){if(!b||F.some(f=>String(b[f]??"")!==String(one[f]??"")))M.notes.push(one);return}
+    const o=Object.assign({},l,r);
+    F.forEach(f=>{const x=String(l[f]??""),y=String(r[f]??""),z=b?String(b[f]??""):null;
+      if(x===y)o[f]=r[f]??"";else if(z!==null&&x===z)o[f]=r[f]??"";else if(z!==null&&y===z)o[f]=l[f]??"";
+      else if(x==="")o[f]=r[f];else if(y==="")o[f]=l[f];
+      else{o[f]=r[f];conf.push({e:o.e,m:o.m,p:o.p,f,garde:y,autre:x})}});
+    M.notes.push(o)});
+  /* 4. reste */
+  new Set([...Object.keys(R),...Object.keys(L)]).forEach(k=>{if(M[k]!==undefined||k==="seq"||k==="conflits"||k==="matriculeNext")return;
+    const b=B?B[k]:undefined;let v;
+    if(k==="edt"){const pick=(f)=>{const x=(L.edt||{})[f],y=(R.edt||{})[f],z=B&&B.edt?B.edt[f]:undefined;return B&&mgEq(y,z)?x:y||x};v=mgVal(B&&B.edt,L.edt,R.edt);if(v)v.res=pick("res")??null}
+    else v=mgVal(b,L[k],R[k]);
+    if(v!==undefined)M[k]=v});
+  M.seq=seq;
+  /* 5. numéros matricules identiques attribués séparément */
+  const num=e=>{const n=Number(e.matricule);return Number.isSafeInteger(n)&&n>0?n:null};
+  const used=new Set(),rid=new Set(R.eleves.map(e=>e.id));
+  let next=Math.max(Number(L.matriculeNext)||1,Number(R.matriculeNext)||1,...M.eleves.map(e=>(num(e)||0)+1),...(M.archives||[]).map(e=>(num(e)||0)+1));
+  [...M.eleves].sort((a,b)=>rid.has(b.id)-rid.has(a.id)).forEach(e=>{const n=num(e);if(n===null)return;if(used.has(n)){infos.push("Matricule "+n+" attribué deux fois : "+e.nom+" "+e.prenom+" reçoit le "+next+".");e.matricule=next++}used.add(num(e))});
+  if(L.matriculeNext||R.matriculeNext)M.matriculeNext=next;
+  /* 6. liste des différences à départager */
+  const C=new Map();[...(R.conflits||[]),...(L.conflits||[]),...conf].forEach(c=>C.set([c.e,c.m,c.p,c.f,c.autre].join("~"),c));
+  if(B)(B.conflits||[]).forEach(c=>{const k=[c.e,c.m,c.p,c.f,c.autre].join("~"),h=d=>(d.conflits||[]).some(x=>[x.e,x.m,x.p,x.f,x.autre].join("~")===k);if(!h(L)||!h(R))C.delete(k)});
+  if(C.size||L.conflits||R.conflits)M.conflits=[...C.values()].filter(c=>ids.has(c.e));
+  return{db:M,conflits:conf.length,infos}}
+function mgDev(){const S=dsGet();if(!S.dev){S.dev=Math.random().toString(36).slice(2,10);dsSet(S)}return S.dev}
+/* avis : un enseignement a été repris par un autre professeur depuis un autre appareil ; l'ancien administrateur confirme ou rétablit (code requis) */
+function mgAvis(){
+  const L=(db.avis||[]).filter(a=>a.par!==mgDev());if(ENS||!L.length||document.getElementById("mg_av"))return;
+  if(document.getElementById("vlock")||document.getElementById("lock")||document.body.classList.contains("locked")){setTimeout(mgAvis,3000);return}
+  const d=document.createElement("dialog");d.id="mg_av";d.style.cssText="max-width:420px;width:calc(100% - 24px);max-height:85vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:16px";
+  const fin=a=>{db.avis=(db.avis||[]).filter(x=>x!==a&&!(x.k===a.k&&x.t===a.t&&x.n===a.n))};
+  const draw=()=>{const L=(db.avis||[]).filter(a=>a.par!==mgDev());if(!L.length){d.close();d.remove();save();try{render()}catch(e){}return}
+    d.innerHTML='<p style="margin:0 0 6px"><b>Changement fait sur un autre appareil ('+L.length+')</b></p><p class="s" style="margin:0 0 10px">Un autre administrateur a attribué un enseignement à un autre professeur. Le plus récent est retenu. Confirmez, ou rétablissez l’ancien (code administrateur demandé).</p>'+L.map((a,i)=>'<div style="border-top:1px solid var(--line);padding:8px 0"><b>'+esc(a.k.replace("|"," - "))+'</b><div class="s">'+esc(a.a)+' → <b>'+esc(a.n)+'</b> · '+new Date(a.t).toLocaleString("fr-FR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})+'</div><div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button type="button" class="btnline" data-o="'+i+'">Confirmer</button><button type="button" class="btnline" data-r="'+i+'">Rétablir '+esc(a.a)+'</button></div></div>').join("")+'<button type="button" class="btnline" id="av_x" style="margin-top:8px">Plus tard</button>';
+    d.querySelector("#av_x").onclick=()=>{d.close();d.remove()};
+    d.querySelectorAll("[data-o]").forEach(b=>b.onclick=()=>{fin(L[+b.dataset.o]);save();draw()});
+    d.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>{const a=L[+b.dataset.r],go=()=>{const o=db.profs.find(p=>p.nom===a.a),n=db.profs.find(p=>p.nom===a.n);if(o&&!o.ens.includes(a.k)){db.profs.forEach(p=>{p.ens=(p.ens||[]).filter(x=>x!==a.k)});o.ens.push(a.k)}db.ensT=db.ensT||{};db.ensT[a.k]=Date.now();fin(a);save();draw();try{render()}catch(e){}};
+      if(window.adminCodeAsk){d.close();window.adminCodeAsk(()=>{document.body.appendChild(d);go();if(document.getElementById("mg_av")&&!d.open)d.showModal()})}else go()})};
+  document.body.appendChild(d);draw();if(document.getElementById("mg_av")&&!d.open)d.showModal()}
+const MG_F={i1:"Interro 1",i2:"Interro 2",dv:"Devoir",cp:"Compo"};
+function mgVoirConflits(){
+  const l=(db.conflits||[]);if(ENS||!l.length||document.getElementById("mg_dlg"))return;
+  /* jamais au-dessus d’un écran verrouillé */
+  if(document.getElementById("vlock")||document.getElementById("lock")||document.body.classList.contains("locked")){setTimeout(mgVoirConflits,3000);return}
+  const d=document.createElement("dialog");d.id="mg_dlg";d.style.cssText="max-width:420px;width:calc(100% - 24px);max-height:85vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:16px";
+  const draw=()=>{const L=db.conflits||[];if(!L.length){d.close();d.remove();try{render()}catch(e){}return}
+    d.innerHTML='<p style="margin:0 0 6px"><b>Notes différentes à vérifier ('+L.length+')</b></p><p class="s" style="margin:0 0 10px">La même case a reçu deux notes différentes. Choisissez la bonne.</p>'+L.map((c,i)=>{const e=db.eleves.find(x=>x.id===c.e)||{},cur=(getN(c.e,c.m,c.p)||{})[c.f]??"";return'<div style="border-top:1px solid var(--line);padding:8px 0"><b>'+esc((e.nom||"")+" "+(e.prenom||""))+'</b><div class="s">'+esc((e.classe||"")+" · "+c.m+" · "+c.p+" · "+MG_F[c.f])+'</div><div style="display:flex;gap:8px;margin-top:6px"><button type="button" class="btnline" data-k="'+i+'">Garder '+esc(String(cur))+'</button><button type="button" class="btnline" data-a="'+i+'">Mettre '+esc(String(c.autre))+'</button></div></div>'}).join("")+'<button type="button" class="btnline" id="mg_x" style="margin-top:8px">Plus tard</button>';
+    d.querySelector("#mg_x").onclick=()=>{d.close();d.remove()};
+    d.querySelectorAll("[data-k],[data-a]").forEach(b=>b.onclick=()=>{const i=+(b.dataset.k??b.dataset.a),c=db.conflits[i];if(b.dataset.a!==undefined){let n=getN(c.e,c.m,c.p);if(!n){n={e:c.e,m:c.m,p:c.p,i1:"",i2:"",dv:"",cp:""};db.notes.push(n)}n[c.f]=c.autre}db.conflits.splice(i,1);save();draw()})};
+  document.body.appendChild(d);draw();if(document.getElementById("mg_dlg"))d.showModal()}
+/*FUSION-END*/
 async function dsPull(meta){
   const r=await fetch(dsUrl("dbv"));if(!r.ok)throw new Error(r.status);
   const d=dsNorm(await dsUnpack(await r.json())),keep={sync:db.sync};
   dsApplying=true;try{db=d;db.sync=keep.sync;save()}finally{dsApplying=false}
-  const S=dsGet();S.base=meta.t;S.dirty=false;S.last=Date.now();dsSet(S);
-  try{render()}catch(e){}netBar("ok","✅ Données synchronisées : "+db.eleves.length+" élève(s), "+db.classes.length+" classe(s).")}
+  mgBaseSet(db);const S=dsGet();S.base=meta.t;S.dirty=false;S.last=Date.now();dsSet(S);
+  try{render()}catch(e){}setTimeout(()=>{try{mgAvis()}catch(e){}},400);netBar("ok","✅ Données synchronisées : "+db.eleves.length+" élève(s), "+db.classes.length+" classe(s).")}
 async function dsPush(meta){
-  const c0=dsChg,t=Math.max(Date.now(),(meta?meta.t:0)+1),pk=await dsPack(),dev=dsGet().dev||(()=>{const S=dsGet();S.dev=Math.random().toString(36).slice(2,10);dsSet(S);return S.dev})();
+  const c0=dsChg,t=Math.max(Date.now(),(meta?meta.t:0)+1),envoi=JSON.parse(JSON.stringify(db)),pk=await dsPack(),dev=dsGet().dev||(()=>{const S=dsGet();S.dev=Math.random().toString(36).slice(2,10);dsSet(S);return S.dev})();
   const body={dbv:{t,by:dev,...pk},dbm:{t,by:dev,n:{c:db.classes.length,e:db.eleves.length,p:db.profs.length,o:db.notes.length}}};
   const r=await fetch(dsRoot()+".json",{method:"PATCH",body:JSON.stringify(body)});if(!r.ok)throw new Error(r.status);
-  const S=dsGet();S.base=t;if(c0===dsChg)S.dirty=false;S.last=Date.now();dsSet(S);
+  mgBaseSet(envoi);const S=dsGet();S.base=t;if(c0===dsChg)S.dirty=false;S.last=Date.now();dsSet(S);
   if(!S.dirty)netBar("ok")}
 function dsBackup(){const backup=Object.assign({},db);delete backup.sync;const blob=new Blob([JSON.stringify(backup)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="scolanova-sauvegarde-avant-synchro-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),1500)}
 function dsChoice(meta){return new Promise(res=>{const n=meta.n||{},d=document.createElement("dialog");d.style.cssText="max-width:360px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:18px";
   d.innerHTML=`<p style="margin:0 0 8px"><b>Deux versions des données</b></p><p style="margin:0 0 14px" class="s">Le serveur a été modifié depuis un autre appareil (${n.e??"?"} élèves, ${n.c??"?"} classes) et ce téléphone contient aussi des changements non envoyés (${db.eleves.length} élèves, ${db.classes.length} classes). Que garder ?</p><div style="display:grid;gap:8px"><button type="button" class="btnline" id="dc_k">Garder ce téléphone (remplace le serveur)</button><button type="button" class="btnline" id="dc_s">Prendre le serveur (remplace ce téléphone ; une sauvegarde est téléchargée)</button><button type="button" class="btnline" id="dc_l">Décider plus tard</button></div>`;
   document.body.appendChild(d);const f=v=>{d.close();d.remove();res(v)};d.querySelector("#dc_k").onclick=()=>f("keep");d.querySelector("#dc_s").onclick=()=>f("server");d.querySelector("#dc_l").onclick=()=>f("later");d.oncancel=()=>f("later");d.showModal()})}
-async function dsRun(dir){
-  if(dsBusy||!dsOn()||navigator.onLine===false)return;
+const dsOccupe=()=>(tab==="notes"&&!!nst.d)||!!document.querySelector("dialog[open]")||!!(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)&&document.activeElement.closest("#list,#form"));
+const dsMeta=async()=>{const r=await fetch(dsUrl("dbm"));if(!r.ok)throw new Error(r.status);return r.json()};
+/* envoie seulement si personne n'a modifié le serveur entre-temps */
+async function dsPushSur(meta){const m=await dsMeta();if((m?m.t:0)!==(meta?meta.t:0))throw new Error("course");await dsPush(meta)}
+async function dsSync(force){
+  const meta=await dsMeta(),S=dsGet(),empty=!(db.classes.length||db.matieres.length||db.eleves.length||db.profs.length||db.notes.length);
+  if(!meta){if(!empty){await dsPushSur(meta);netBar("ok","✅ Le serveur était vide : vos données y ont été envoyées automatiquement.")}return true}
+  if(meta.t>S.base){
+    if(!force&&dsOccupe())return false;
+    const base=S.base?mgBaseGet():null;
+    if(empty&&!base){await dsPull(meta);return true}
+    if(S.base&&!S.dirty){await dsPull(meta);if((db.conflits||[]).length)setTimeout(()=>{mgVoirConflits();mgAvis()},300);return true}
+    const r=await fetch(dsUrl("dbv"));if(!r.ok)throw new Error(r.status);const remote=dsNorm(await dsUnpack(await r.json()));
+    const c0=dsChg,M=mgMerge(base,db,remote),keep=db.sync;
+    if(c0!==dsChg)return false;
+    const change=!mgEq(Object.assign({},M.db,{seq:0}),Object.assign({},remote,{seq:0,sync:undefined}));
+    dsApplying=true;try{db=dsNorm(M.db);db.sync=keep;save()}finally{dsApplying=false}
+    if(change){const T=dsGet();T.dirty=true;dsSet(T);await dsPushSur(meta)}
+    else{mgBaseSet(db);const T=dsGet();T.base=meta.t;T.dirty=false;T.last=Date.now();dsSet(T)}
+    try{render()}catch(e){}
+    netBar("ok","✅ Travaux réunis : "+db.eleves.length+" élève(s), "+db.notes.length+" ligne(s) de notes.");
+    if(M.infos.length)setTimeout(()=>window.licNotice&&window.licNotice([...new Set(M.infos)].slice(0,4).join(" ")),600);
+    if((db.conflits||[]).length)setTimeout(()=>{mgVoirConflits();mgAvis()},300);
+    return true}
+  if(S.dirty)await dsPushSur(meta);
+  else{if(!mgBaseGet())mgBaseSet(db);S.last=Date.now();dsSet(S)}
+  return true}
+let dsRunning=null;
+function dsRun(dir){
+  if(!dsOn()||navigator.onLine===false)return Promise.resolve(false);
+  if(dsRunning)return dir?dsRunning.then(()=>dsRun(dir)):dsRunning;
   dsBusy=true;dsErr="";
-  try{
-    const r=await fetch(dsUrl("dbm"));if(!r.ok)throw new Error(r.status);const meta=await r.json();
-    const S=dsGet(),empty=!(db.classes.length||db.eleves.length||db.profs.length||db.notes.length),newer=!!(meta&&meta.t>S.base),srvSansEleves=!!(meta&&meta.n&&!meta.n.e&&db.eleves.length);
-    if(dir==="pull"){if(!meta)throw new Error("vide");await dsPull(meta)}
-    else if(dir==="push")await dsPush(meta);
-    else if(newer){
-      if(empty||(S.base&&!S.dirty&&!srvSansEleves))await dsPull(meta);
-      else if(!dsAsked){dsAsked=true;const c=await dsChoice(meta);if(c==="keep")await dsPush(meta);else if(c==="server"){dsBackup();await dsPull(meta)}}
-    }else if(!meta&&!empty){await dsPush(meta);netBar("ok","✅ Le serveur était vide : vos données y ont été envoyées automatiquement.")}
-    else if(meta&&S.dirty)await dsPush(meta);
-    else{S.last=Date.now();dsSet(S)}
-  }catch(e){const c=String(e&&e.message||"");dsErr=/^(401|403)$/.test(c)?"le serveur a refusé l’accès (règles de la base à vérifier)":c==="vide"?"aucune donnée sur le serveur":"échec de la synchronisation, nouvel essai automatique"}
-  dsBusy=false;netBar()}
-function dsKick(){dsAsked=false;dsRun()}
+  return dsRunning=(async()=>{let ok=false;
+    try{
+      if(dir==="pull"){const m=await dsMeta();if(!m)throw new Error("vide");await dsPull(m);ok=true}
+      else if(dir==="push"){await dsPush(await dsMeta());ok=true}
+      else{for(let i=0;;i++){try{ok=await dsSync(dir==="force");break}catch(e){if(i>=2||e.message!=="course")throw e}}}
+    }catch(e){const c=String(e&&e.message||"");dsErr=/^(401|403)$/.test(c)?"le serveur a refusé l’accès (règles de la base à vérifier)":c==="vide"?"aucune donnée sur le serveur":"échec de la synchronisation, nouvel essai automatique"}
+    dsBusy=false;dsRunning=null;netBar();return ok})()}
+function dsKick(){dsRun().then(ok=>{if(ok)syncNow()})}
 window.dsKick=dsKick;
 /* Boîte de dialogue simple : confirmation (Oui / Non) ou information (OK) */
 function lgDlg(title,text,yes,no){return new Promise(res=>{const d=document.createElement("dialog");d.style.cssText="max-width:380px;width:calc(100% - 32px);border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:18px";
@@ -1475,12 +1632,7 @@ async function seDeconnecter(){
     for(let i=0;dsBusy&&i<75;i++)await new Promise(r=>setTimeout(r,200));
     if(dsBusy)throw new Error("busy");
     clearTimeout(dsT);
-    const rm=await fetch(dsUrl("dbm"));if(!rm.ok)throw new Error(String(rm.status));
-    const meta=await rm.json(),S=dsGet(),empty=!(db.classes.length||db.eleves.length||db.profs.length||db.notes.length),newer=!!(meta&&meta.t>S.base);
-    if(!empty){
-      if(!newer)await dsPush(meta);
-      else if(!(S.base&&!S.dirty)){const c=await dsChoice(meta);if(c==="keep")await dsPush(meta);else if(c==="server")dsBackup();else throw new Error("later")}
-    }
+    if(!await dsRun("force"))throw new Error(dsErr||"sync");
   }catch(e){
     if(b){b.disabled=false;b.textContent="🚪 Se déconnecter"}
     const c=String(e&&e.message||"");
@@ -1515,7 +1667,7 @@ function renderDbSync(L){
   L.insertAdjacentHTML("beforeend",`<li class="bul" style="padding:14px 16px;margin-top:10px"><b>Synchronisation entre appareils</b><div class="s">Vos classes, élèves, professeurs, notes et emplois du temps sont gardés sur le serveur et retrouvés sur tout autre appareil activé avec le même accès. Le travail fait hors connexion est synchronisé automatiquement au retour de la connexion.</div><div class="s" id="ds_st" role="status" style="padding-top:6px"></div><div style="display:grid;gap:8px;margin-top:8px"><button type="button" class="btnline" id="ds_now">Synchroniser maintenant</button><button type="button" class="btnline" id="ds_up">Envoyer ce téléphone vers le serveur</button><button type="button" class="btnline" id="ds_down">Récupérer les données du serveur</button></div></li>`);
   const st=$("#ds_st"),show=()=>{st.textContent=dsStatus()};show();
   const need=async()=>{if(!(window.licOK&&window.licOK())){window.licShow();return false}if(!(window.licKd()&&window.licKt())){const ok=await dsAskKd(true);show();return ok}return true};
-  $("#ds_now").onclick=async()=>{if(!await need())return;dsAsked=false;st.textContent="Synchronisation…";await dsRun();show()};
+  $("#ds_now").onclick=async()=>{if(!await need())return;st.textContent="Synchronisation…";const ok=await dsRun("force");if(ok&&adminSync()){try{await flushRef();await pullNotes()}catch(e){}}show();mgVoirConflits();mgAvis()};
   $("#ds_up").onclick=async()=>{if(!await need())return;if(!await confirmUI("Remplacer les données du serveur par celles de ce téléphone ?","Envoyer"))return;st.textContent="Envoi…";await dsRun("push");show()};
   $("#ds_down").onclick=async()=>{if(!await need())return;if(!await confirmUI("Remplacer les données de ce téléphone par celles du serveur ? Une sauvegarde de ce téléphone est téléchargée avant.","Récupérer"))return;dsBackup();st.textContent="Récupération…";await dsRun("pull");show()}}
 function startSyncRetry(){
@@ -1524,14 +1676,20 @@ function startSyncRetry(){
   document.addEventListener("visibilitychange",()=>{if(!document.hidden){syncNow();dsRun()}});
   setInterval(()=>{syncNow();if(!document.hidden)dsRun()},30000);netBar();syncNow();setTimeout(()=>{dsRun();dsAskKd()},2500)}
 async function pullNotes(){
+  /* d’abord réunir le travail des appareils de l’administration : les numéros des élèves doivent être les mêmes partout */
+  if(dsOn()&&!await dsRun())throw new Error("sync");
   const d=await syNotes();db.seen=db.seen||{};let n=0,badv=0;
   /* après un effacement : les notes déjà présentes sur le serveur sont marquées « vues » et ne reviennent pas */
   if(db.purgeNotes){Object.keys(d).forEach(k=>{const x=d[k];if(x&&x.p!=="EXB")db.seen[k]=JSON.stringify([x.i1,x.i2,x.dv,x.cp])});delete db.purgeNotes;save()}
   Object.keys(d).forEach(k=>{const x=d[k];if(!x||x.e==null)return;const sig=JSON.stringify([x.i1,x.i2,x.dv,x.cp]);if(db.seen[k]===sig)return;
     if(x.p==="EXB"){const mm=/^xb(\d+)-(.+)$/.exec(String(x.e)),ex=mm&&db.exams.find(y=>y.id===+mm[1]);if(ex&&ex.open===true&&xMats(ex).some(a=>a.n===x.m)&&xCands(ex).some(c=>c.k===mm[2])){if(x.cp!==undefined&&x.cp!==""){if(noteValide(x.cp)){const N=ex.notes[mm[2]]=ex.notes[mm[2]]||{};N[x.m]=String(x.cp).trim().replace(",",".");db.seen[k]=sig;n++}else badv++}else db.seen[k]=sig}return}
     if(!db.eleves.some(y=>y.id===x.e))return;let r=getN(x.e,x.m,x.p);if(!r){r={e:x.e,m:x.m,p:x.p,i1:"",i2:"",dv:"",cp:""};db.notes.push(r)}
-    ["i1","i2","dv","cp"].forEach(f=>{if(x[f]!==undefined&&x[f]!==""){if(noteValide(x[f]))r[f]=x[f];else badv++}});db.seen[k]=sig;n++});
-  if(n){dsApplying=true;try{save()}finally{dsApplying=false}if(!(tab==="notes"&&nst.d)&&!(tab==="examen"&&document.activeElement&&document.activeElement.classList&&document.activeElement.classList.contains("ni"))&&!(tab==="examen"&&document.getElementById("xlk")&&document.getElementById("xlk").style.display===""))render();setTimeout(()=>{const l=$("#lead");if(l)l.textContent=n+" note(s) reçue(s) des enseignants."},0)}
+    let avant=[];try{avant=JSON.parse(db.seen[k]||"[]")}catch(e){}
+    ["i1","i2","dv","cp"].forEach((f,i)=>{if(x[f]===undefined||x[f]==="")return;if(!noteValide(x[f])){badv++;return}const a=String(r[f]??""),v=String(x[f]),p=String(avant[i]??"");
+      if(v===p&&db.seen[k])return;
+      if(a===""||a===p||Number(a.replace(",","."))===Number(v.replace(",",".")))r[f]=x[f];
+      else{db.conflits=db.conflits||[];if(!db.conflits.some(c=>c.e===x.e&&c.m===x.m&&c.p===x.p&&c.f===f&&c.autre===v))db.conflits.push({e:x.e,m:x.m,p:x.p,f,garde:a,autre:v})}});db.seen[k]=sig;n++});
+  if(n){save();if((db.conflits||[]).length)setTimeout(mgVoirConflits,400);if(!(tab==="notes"&&nst.d)&&!(tab==="examen"&&document.activeElement&&document.activeElement.classList&&document.activeElement.classList.contains("ni"))&&!(tab==="examen"&&document.getElementById("xlk")&&document.getElementById("xlk").style.display===""))render();setTimeout(()=>{const l=$("#lead");if(l)l.textContent=n+" note(s) reçue(s) des enseignants."},0)}
   if(notesBad||badv)setTimeout(()=>{const l=$("#lead");if(l)l.textContent=(notesBad?notesBad+" note(s) ignorée(s) : non chiffrées ou non conformes. ":"")+(badv?badv+" valeur(s) hors de 0 à 20 reçue(s) des enseignants : ignorée(s). Demandez à l’enseignant de corriger et de renvoyer.":"")},0);
   try{await notesCleanup()}catch(e){}
   return n;
@@ -1623,10 +1781,10 @@ function renderSync(L){
   L.insertAdjacentHTML("beforeend",`<li class="bul" style="padding:14px 16px;margin-top:10px"><b>Saisie des notes à distance</b><div class="s">Les enseignants reçoivent un lien qui ne contient que l’onglet des notes.</div><label>Adresse de la base (imposée par le logiciel)</label><input id="sy_u" value="${esc(DB_URL)}" readonly><label>Clé de l’établissement (secrète)</label><div style="display:flex;gap:6px"><input id="sy_k" value="${esc(S.key)}" style="flex:1"><button type="button" class="btnline" id="sy_g">Générer</button></div><div style="display:grid;gap:8px;margin-top:10px"><button type="button" class="btnline" id="sy_s">Envoyer les listes aux enseignants</button><button type="button" class="btnline" id="sy_r">Récupérer les notes saisies</button><button type="button" class="btnline" id="sy_l">Afficher le lien enseignant</button><button type="button" class="btnline" id="sy_c">Codes des enseignants</button></div><input id="sy_o" readonly style="margin-top:8px;display:none"><button type="button" class="btnline" id="sy_sh" style="display:none;margin-top:8px">Partager le lien</button><div class="s" id="sy_m" role="status" style="padding-top:6px"></div></li>`);
   const m=t=>{const e=$("#sy_m");e.textContent=t;e.scrollIntoView({block:"nearest"})},rd=()=>{if(!window.licOK()){window.licShow();return false}S.url=DB_URL;S.key=$("#sy_k").value.trim();save();return !!DB_URL&&/^[A-Za-z0-9_-]{20,64}$/.test(S.key)},NO="Renseignez une clé d’au moins 20 caractères (lettres et chiffres uniquement ; touchez « Générer »).",NOKT="Saisissez de nouveau le mot de passe de votre accès pour activer le chiffrement des échanges avec les enseignants.",needKt=async()=>{if(window.licKt&&window.licKt())return true;await dsAskKd(true);return !!(window.licKt&&window.licKt())};
   $("#sy_g").onclick=()=>{$("#sy_k").value=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(36).padStart(2,"0")).join("");rd()};
-  $("#sy_s").onclick=async()=>{if(!requireLicensedOutput("la synchronisation avec les enseignants"))return;if(!rd())return m(NO);if(!await needKt())return m(NOKT);m("Envoi…");try{await syncRef();m("Listes envoyées : "+db.eleves.length+" élèves, "+db.classes.length+" classes, "+db.matieres.length+" matières, "+db.profs.length+" professeurs.")}catch(e){m("Échec de l’envoi. Cela ne marche que si l’application est hébergée sur votre site et si la base autorise l’accès.")}};
+  $("#sy_s").onclick=async()=>{if(!requireLicensedOutput("la synchronisation avec les enseignants"))return;if(!rd())return m(NO);if(!await needKt())return m(NOKT);m("Envoi…");try{if(dsOn()&&!await dsRun("force"))throw 0;await syncRef();m("Listes envoyées : "+db.eleves.length+" élèves, "+db.classes.length+" classes, "+db.matieres.length+" matières, "+db.profs.length+" professeurs.")}catch(e){m("Échec de l’envoi. Cela ne marche que si l’application est hébergée sur votre site et si la base autorise l’accès.")}};
   $("#sy_r").onclick=async()=>{if(!requireLicensedOutput("la récupération des notes à distance"))return;if(!rd())return m(NO);if(!await needKt())return m(NOKT);m("Récupération…");try{const n=await pullNotes();m(n+" nouvelle(s) note(s) récupérée(s).")}catch(e){m("Échec de la récupération. Vérifiez la connexion.")}};
   $("#sy_c").onclick=()=>printCodes();$("#sy_l").onclick=async()=>{if(!requireLicensedOutput("la création du lien enseignant"))return;if(!rd())return m(NO);if(!await needKt())return m(NOKT);m("Envoi des listes…");try{
-      await syncRef();
+      if(dsOn()&&!await dsRun("force"))throw 0;await syncRef();
       const g=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");
       const created=Date.now(),exp=created+7*864e5;await syPut("teacherLink",{token:g,created,exp});
       const o=$("#sy_o");o.value=(APP_URL?APP_URL.replace(/\/$/,"")+"/":location.href.split("#")[0].split("?")[0])+"?ens="+encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify({k:S.key,g})))))+"#"+window.licKt();o.style.display="";o.select();$("#sy_sh").style.display="";m(/claude/i.test(location.hostname)&&!APP_URL?"Ce lien ne marchera qu’une fois l’application hébergée sur votre site : générez-le depuis votre adresse finale.":"Lien prêt, valable 7 jours (jusqu’au "+new Date(exp).toLocaleDateString("fr-FR")+"). Touchez « Partager le lien » ou copiez-le.")}catch(e){return m("Impossible de créer le lien. Vérifiez la connexion et les règles de la base Firebase.")}};
@@ -2446,7 +2604,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-05-fiche2";
+var SN_BUILD="2026-12-05-sync";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
