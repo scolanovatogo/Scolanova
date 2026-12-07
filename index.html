@@ -316,7 +316,7 @@ window.XLSX={
 <script>
 /* ADRESSES À RÉGLER UNE FOIS PAR LE DÉVELOPPEUR : APP_URL = page en ligne ouverte par les enseignants ; DB_URL = adresse Firebase Realtime Database */
 const APP_URL="https://scolanovatogo.github.io/Scolanova",DB_URL="https://scolanova-905c6-default-rtdb.europe-west1.firebasedatabase.app";
-const TOK=((location.hash.match(/^#ens=(.+)/)||location.search.match(/[?&]ens=([^&#]+)/)||[])[1])||"",ENS=!!TOK,LS=ENS?"scolanova-ens":"scolanova-proto-v2",KTH=(location.hash.match(/^#([0-9a-f]{64})$/i)||[])[1]||"";
+const TOK=((location.hash.match(/^#ens=(.+)/)||location.search.match(/[?&]ens=([^&#]+)/)||[])[1])||"",ENS=!!TOK,ENSX=(()=>{try{return !!JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(TOK))))).x}catch(e){return false}})(),LS=ENS?"scolanova-ens":"scolanova-proto-v2",KTH=(location.hash.match(/^#([0-9a-f]{64})$/i)||[])[1]||"";
 const NIV=["6e","5e","4e","3e","Seconde A","Seconde C","Seconde D","Seconde S","Première A","Première C","Première D","Terminale A","Terminale C","Terminale D"];
 const CAT=["Français","Anglais","Maths","Histoire-Géographie","SVT","PCT","EPS","ECM","Philosophie","Allemand","Espagnol","Informatique","Dessin","Agriculture","Enseignement ménager","EWE"];
 const $=s=>document.querySelector(s);
@@ -981,7 +981,7 @@ function xBind(x){
     /* le lien déjà partagé reste valable : on ne le remplace que s'il n'existe pas ou s'il expire bientôt */
     let g="",exp=0;try{const cur=await syGet("teacherLink");if(cur&&typeof cur.token==="string"&&/^[0-9a-f]{48}$/.test(cur.token)&&Number.isFinite(cur.exp)&&Date.now()<cur.exp-36e5){g=cur.token;exp=cur.exp}}catch(e){}
     if(!g){g=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");const created=Date.now();exp=created+7*864e5;await syPut("teacherLink",{token:g,created,exp})}
-    const o=$("#xlk");o.value=(APP_URL?APP_URL.replace(/\/$/,"")+"/":location.href.split("#")[0].split("?")[0])+"?ens="+encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify({k:S.key,g})))))+"#"+window.licKt();o.style.display="";$("#xsh").style.display="";
+    const o=$("#xlk");o.value=(APP_URL?APP_URL.replace(/\/$/,"")+"/":location.href.split("#")[0].split("?")[0])+"?ens="+encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify({k:S.key,g,x:1})))))+"#"+window.licKt();o.style.display="";$("#xsh").style.display="";
     const ne=x.ext.length,nt=xCands(x).length;
     m("Liste envoyée : "+nt+" candidat(s) ("+(nt-ne)+" de notre établissement, "+ne+" d’autres établissements), "+xMats(x).length+" matière(s). Lien valable jusqu’au "+new Date(exp).toLocaleDateString("fr-FR")+" : touchez « Partager le lien ».")
   }catch(e){m("Impossible d’envoyer la liste. Vérifiez la connexion et les règles de la base.")}};
@@ -1015,11 +1015,16 @@ function xBind(x){
     if(chg>0)ask(chg+" note(s) déjà saisie(s) seront remplacées. Continuer ?",apply,()=>m("Import annulé."));else apply()};
   if($("#xrc"))$("#xrc").onclick=async()=>{if(!await need())return;if(!(db.sync&&db.sync.key)){m("Envoyez d’abord la liste aux enseignants.");return}m("Récupération…");try{const n=await pullNotes();xst.s="n";renderExamen();m(n+" note(s) reçue(s).")}catch(e){m("Échec de la récupération. Vérifiez la connexion.")}};
 }
-const xe={id:null,m:""};
+const xe={id:null,m:"",p:""};
 const xnKey=(id,k,m)=>JSON.stringify([id,k,m]);
 function renderExamENS(){
   if(ensSt)$("#lead").textContent=ensSt;
   const X=db.xref||[],L=$("#list");L.classList.add("plain");$("#tools").innerHTML="";
+  /* identification : tout enseignant peut saisir n'importe quelle matière, mais doit se faire connaître par son code */
+  if(X.length&&!enCur){const ps=(db.profs||[]).slice().sort((a,b)=>String(a.nom).localeCompare(String(b.nom))),pf=ps.find(p=>String(p.id)===String(xe.p));
+    $("#tools").innerHTML=`<div class="ntools"><select id="xe_p"><option value="">Votre nom…</option>${ps.map(p=>`<option value="${esc(p.id)}" ${pf&&pf.id===p.id?"selected":""}>${esc(p.nom)}</option>`).join("")}</select></div>`;
+    L.innerHTML='<li class="hint">Choisissez votre nom, puis saisissez votre code enseignant (le même que pour les notes ordinaires). Vous pourrez ensuite saisir les notes de n’importe quelle matière de l’examen blanc.</li>'+(pf?ensGate(pf):"");
+    $("#xe_p").onchange=e=>{xe.p=e.target.value;renderExamENS()};if(pf)ensGateBind(pf);return}
   if(!X.length){L.innerHTML='<li class="hint">Aucun examen blanc n’est ouvert à la saisie. Demandez à l’administration de vous envoyer le lien actuel.</li>';return}
   if(!X.some(y=>y.id===xe.id))xe.id=X[0].id;
   const x=X.find(y=>y.id===xe.id),M=x.mats||[],cs=x.cands||[];if(!M.some(m=>m.n===xe.m))xe.m=M.length===1?M[0].n:"";
@@ -1797,7 +1802,7 @@ function ensPush(){if(ensExpired)return;markDirty();clearTimeout(ensT);ensT=setT
     }catch(e){netBar();ensMsg("Impossible de vérifier le lien ou d’envoyer les notes. Vérifiez la connexion ; aucune note n’a été envoyée.")}},500)}
 async function ensLoad(){ensBusy=true;try{
   if(!(await ensLinkIsCurrent())){ensExpired=true;ensErr="Lien expiré ou remplacé : la période de saisie est terminée, ou l’administration a généré un nouveau lien. Demandez le lien actuel.";ensMsg(ensErr);ensBusy=false;render();return}
-  const d=await syGet("ref");if(d){db.classes=d.classes||[];db.matieres=d.matieres||[];db.eleves=d.eleves||[];db.profs=d.profs||[];db.etab=Object.assign(etabDef(),d.etab||{});try{const o=enG();if(Object.keys(o.u).length&&db.etab.nom){if(o.n!==db.etab.nom){o.n=db.etab.nom;enS(o)}const el=document.getElementById("el_n");if(el)el.textContent=db.etab.nom}}catch(e){}db.xref=Array.isArray(d.exams)?d.exams:[];ORDER.splice(0,ORDER.length,"notes",...(db.xref.length?["examen"]:[]))}save()}catch(e){{const mm=String((e&&e.message)||"");ensErr=/^(clair|ancien)$/.test(mm)?"Données non chiffrées refusées pour votre sécurité. Demandez un nouveau lien à l’administration.":/absente|invalide/.test(mm)?"Lien incomplet : demandez à l’administration de vous renvoyer le lien complet.":"Impossible de charger les listes ("+(mm||"connexion")+").";}ensMsg(ensErr)}ensBusy=false;render()}
+  const d=await syGet("ref");if(d){db.classes=d.classes||[];db.matieres=d.matieres||[];db.eleves=d.eleves||[];db.profs=d.profs||[];db.etab=Object.assign(etabDef(),d.etab||{});try{const o=enG();if(Object.keys(o.u).length&&db.etab.nom){if(o.n!==db.etab.nom){o.n=db.etab.nom;enS(o)}const el=document.getElementById("el_n");if(el)el.textContent=db.etab.nom}}catch(e){}db.xref=Array.isArray(d.exams)?d.exams:[];ORDER.splice(0,ORDER.length,...(ENSX?["examen"]:["notes",...(db.xref.length?["examen"]:[])]))}save()}catch(e){{const mm=String((e&&e.message)||"");ensErr=/^(clair|ancien)$/.test(mm)?"Données non chiffrées refusées pour votre sécurité. Demandez un nouveau lien à l’administration.":/absente|invalide/.test(mm)?"Lien incomplet : demandez à l’administration de vous renvoyer le lien complet.":"Impossible de charger les listes ("+(mm||"connexion")+").";}ensMsg(ensErr)}ensBusy=false;render()}
 function renderSync(L){
   const S=db.sync=db.sync||{url:DB_URL,key:""};if(DB_URL)S.url=DB_URL;
   if(!ENS)renderDbSync(L);
@@ -2398,7 +2403,7 @@ $("#nav").onclick=e=>{const b=e.target.closest("button");if(b){const dest=b.data
 
 db=ENS?(()=>{try{const r=localStorage.getItem(LS);if(r)return JSON.parse(r)}catch(e){}return{classes:[],matieres:[],profs:[],eleves:[],notes:[],seq:1,etab:etabDef()}})():load();db.notes=db.notes||[];db.exams=db.exams||[];db.edt=db.edt||{refus:{},apm:{},jum:false,res:null};db.nat=db.nat||{};db.etab=db.etab||etabDef();
 if(!ENS)initialiserMatriculesExistants();if(!ENS&&ensureCodes())save();
-if(ENS){document.body.classList.add("ens");ORDER.splice(0,ORDER.length,"notes",...((db.xref||[]).length?["examen"]:[]));tab="notes";try{const c=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(TOK)))));db.sync={url:DB_URL,key:String(c.k||"")};ensGeneration=String(c.g||"");ENS_KT=KTH||(()=>{try{return localStorage.getItem("scolanova-ens-kt")||""}catch(e){return ""}})();try{if(KTH)localStorage.setItem("scolanova-ens-kt",KTH)}catch(e){}}catch(e){}render();ensLoad()}else render();
+if(ENS){document.body.classList.add("ens");ORDER.splice(0,ORDER.length,...(ENSX?["examen"]:["notes",...((db.xref||[]).length?["examen"]:[])]));tab=ENSX?"examen":"notes";try{const c=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(TOK)))));db.sync={url:DB_URL,key:String(c.k||"")};ensGeneration=String(c.g||"");ENS_KT=KTH||(()=>{try{return localStorage.getItem("scolanova-ens-kt")||""}catch(e){return ""}})();try{if(KTH)localStorage.setItem("scolanova-ens-kt",KTH)}catch(e){}}catch(e){}render();ensLoad()}else render();
 window.LOGOJ=window.LOGOJ||{};
 function prepLogo(){const l=db&&db.etab&&db.etab.logo;if(!l||/^data:image\/jpe?g/i.test(l)||window.LOGOJ[l])return;const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=im.width;c.height=im.height;const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0);window.LOGOJ[l]=c.toDataURL("image/jpeg",.92)};im.src=l}
 prepLogo();
