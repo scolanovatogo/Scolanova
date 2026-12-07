@@ -1033,8 +1033,17 @@ function renderExamENS(){
   if($("#xe_x"))$("#xe_x").onchange=e=>{xe.id=+e.target.value||null;xe.m="";renderExamENS()};
   $("#xe_m").onchange=e=>{xe.m=e.target.value;renderExamENS();scrollTo(0,0)};
   if(!xe.m){L.innerHTML='<li class="hint">'+esc(x.type)+' blanc — session du '+esc(x.session)+'. Choisissez votre matière : la liste des '+cs.length+' candidats apparaît, numérotée dans l’ordre alphabétique.</li>';return}
-  L.innerHTML=`<li class="hint">${esc(x.type)} blanc — session du ${esc(x.session)} · ${esc(xe.m)} · ${cs.length} candidats. Entrez la note sur 20 de chaque candidat.</li>`+cs.map(c=>`<li style="display:flex;align-items:center;gap:10px;padding:8px 14px"><span class="num" style="min-width:34px">${c.n}</span><span class="txt" style="flex:1"><div class="t">${esc((c.nom||"").toUpperCase()+" "+(c.prenom||""))}</div><div class="s">${esc(c.etab||"")}</div></span><input class="ni" inputmode="decimal" data-k="${esc(c.k)}" value="${esc((db.xn||{})[xnKey(x.id,c.k,xe.m)]??"")}" aria-label="Note de ${esc(c.nom||"")}" style="width:72px"></li>`).join("");
-  L.oninput=e=>{const i=e.target;if(!i.classList||!i.classList.contains("ni")||i.dataset.k===undefined)return;const v=i.value.trim().replace(",","."),ok=noteValide(v);i.style.outline=ok?"":"2px solid var(--accent)";if(!ok){$("#lead").textContent=NOTE_MSG(i.value);return}db.xn=db.xn||{};const key=xnKey(x.id,i.dataset.k,xe.m);if(v==="")delete db.xn[key];else db.xn[key]=v;save()};
+  L.innerHTML=`<li class="hint">${esc(x.type)} blanc — session du ${esc(x.session)} · ${esc(xe.m)} · ${cs.length} candidats. Entrez la note sur 20 de chaque candidat.</li>`+cs.map(c=>`<li style="display:flex;align-items:center;gap:10px;padding:8px 14px"><span class="num" style="min-width:34px">${c.n}</span><span class="txt" style="flex:1"><div class="t">${esc((c.nom||"").toUpperCase()+" "+(c.prenom||""))}</div><div class="s">${esc(c.etab||"")}</div></span><input class="ni" inputmode="decimal" data-k="${esc(c.k)}" value="${esc((db.xn||{})[xnKey(x.id,c.k,xe.m)]??"")}" aria-label="Note de ${esc(c.nom||"")}" style="width:72px"></li>`).join("")+`<li style="padding:12px 14px"><button type="button" class="btnline" id="xe_q" style="width:100%;background:var(--accent);color:var(--on-accent)">Terminer et quitter</button></li>`;
+  $("#xe_q").onclick=async()=>{const bad=[...L.querySelectorAll("input.ni")].find(i=>!noteValide(i.value));
+    if(bad){$("#lead").textContent=NOTE_MSG(bad.value)+" Corrigez-la avant de quitter.";bad.focus();return}
+    const b=$("#xe_q");b.disabled=true;b.textContent="Envoi des notes…";ensPush();
+    for(let n=0;n<40;n++){await new Promise(r=>setTimeout(r,250));if(!syncPending())break}
+    if(syncPending()){b.disabled=false;b.textContent="Terminer et quitter";$("#lead").textContent="Les notes n’ont pas pu être envoyées. Vérifiez la connexion puis réessayez ; ne quittez pas encore.";return}
+    ensQuit()};
+  L.oninput=e=>{const i=e.target;if(!i.classList||!i.classList.contains("ni")||i.dataset.k===undefined)return;const v=i.value.trim().replace(",","."),ok=noteValide(v);i.style.outline=ok?"":"2px solid var(--accent)";i.style.borderColor=ok?"":"var(--accent)";db.xn=db.xn||{};const key=xnKey(x.id,i.dataset.k,xe.m);
+    if(!ok){delete db.xn[key];save();$("#lead").textContent=NOTE_MSG(i.value)+" Cette note ne sera pas envoyée tant qu’elle n’est pas corrigée.";return}
+    if(!L.querySelector("input.ni[style*='outline: 2px']"))$("#lead").textContent=ensSt||"";
+    if(v==="")delete db.xn[key];else db.xn[key]=v;save()};
   L.onkeydown=e=>{const i=e.target;if(!i.classList||!i.classList.contains("ni")||e.key!=="Enter")return;const all=[...L.querySelectorAll("input.ni")],j=all.indexOf(i)+1;if(all[j]){e.preventDefault();all[j].focus();all[j].select()}};
 }
 
