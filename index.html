@@ -3080,22 +3080,29 @@ new MutationObserver(function(){if(document.body.classList.contains("locked")){i
 <!-- ===== fin de l'ajout ===== -->
 
 <script>
-/* Navigation entre les cases de notes : barre flèches au-dessus du clavier (utile quand le clavier numérique n’a pas de touche « suivant ») */
+/* Navigation entre les cases de notes : petite pastille ◀ ▶ posée dans le coin bas droit de la zone visible (utile quand le clavier n’a pas de touche « suivant »). On peut aussi toucher directement une case. */
 (function(){
-  var bar=null,cur=null;
-  function champs(){var L=document.getElementById("list")||document;return Array.prototype.filter.call(L.querySelectorAll("input.ni, input[data-f]"),function(i){return !i.readOnly&&!i.disabled&&i.offsetParent!==null&&i.type!=="file"&&i.type!=="checkbox"})}
-  function aller(d){var L=champs();if(!L.length)return;var k=L.indexOf(cur);k=k<0?0:(k+d+L.length)%L.length;var n=L[k];n.focus();try{n.select()}catch(e){}if(n.scrollIntoView)n.scrollIntoView({block:"center"})}
-  function place(){if(!bar)return;var v=window.visualViewport;bar.style.bottom=v?Math.max(0,window.innerHeight-(v.height+v.offsetTop))+"px":"0"}
-  function montrer(){if(!bar){bar=document.createElement("div");bar.id="notes_nav";bar.setAttribute("style","position:fixed;left:0;right:0;bottom:0;z-index:99999;display:flex;gap:8px;padding:6px 10px;background:var(--surface,#f2f2f2);border-top:1px solid var(--line,#ccc);box-shadow:0 -2px 8px rgba(0,0,0,.15)");
-    bar.innerHTML='<button type="button" data-d="-1" aria-label="Case précédente" style="flex:1;font-size:20px;padding:8px;border:1px solid var(--line,#999);border-radius:8px;background:var(--bg,#fff);color:var(--ink,#000)">◀</button><button type="button" data-d="1" aria-label="Case suivante" style="flex:2;font-size:20px;padding:8px;border:0;border-radius:8px;background:var(--accent,#1f4ea0);color:#fff;font-weight:700">Suivant ▶</button><button type="button" data-d="0" aria-label="Fermer le clavier" style="flex:1;font-size:16px;padding:8px;border:1px solid var(--line,#999);border-radius:8px;background:var(--bg,#fff);color:var(--ink,#000)">OK</button>';
-    bar.addEventListener("mousedown",function(e){e.preventDefault()});bar.addEventListener("touchstart",function(e){e.preventDefault();clic(e)},{passive:false});bar.addEventListener("click",clic);document.body.appendChild(bar)}
-    bar.style.display="flex";place()}
-  var dernier=0;function clic(e){var b=e.target.closest("button");if(!b)return;var t=Date.now();if(e.type==="click"&&t-dernier<400)return;dernier=t;var d=+b.dataset.d;if(d===0){if(cur)cur.blur();cacher()}else aller(d)}
+  var bar=null,cur=null,rep=false;try{rep=localStorage.getItem("scolanova-nav-rep")==="1"}catch(e){}
+  function est(i){return i&&i.tagName==="INPUT"&&(i.classList.contains("ni")||i.hasAttribute("data-f"))&&!i.readOnly}
+  function champs(){var L=document.getElementById("list")||document;return Array.prototype.filter.call(L.querySelectorAll("input.ni, input[data-f]"),function(i){return !i.readOnly&&!i.disabled&&i.offsetParent!==null})}
+  function aller(d){var L=champs();if(!L.length)return;var k=L.indexOf(cur);k=k<0?0:(k+d+L.length)%L.length;var n=L[k];n.focus();try{n.select()}catch(e){}}
+  function place(){if(!bar||bar.style.display==="none")return;var v=window.visualViewport,h=bar.offsetHeight||40,w=bar.offsetWidth||130;
+    if(v){bar.style.top=Math.max(0,v.offsetTop+v.height-h-10)+"px";bar.style.left=Math.max(0,v.offsetLeft+v.width-w-8)+"px"}else{bar.style.top=Math.max(0,window.innerHeight-h-10)+"px";bar.style.left=Math.max(0,window.innerWidth-w-8)+"px"}
+    bar.style.right="auto";bar.style.bottom="auto"}
+  function dessin(){var B='border:0;border-radius:18px;height:36px;font-size:17px;color:#fff;background:rgba(40,40,40,.82);';
+    bar.innerHTML=rep?'<button type="button" data-d="9" aria-label="Afficher les flèches" style="'+B+'width:36px;font-size:15px">⇥</button>':'<button type="button" data-d="-1" aria-label="Case précédente" style="'+B+'width:44px">◀</button><button type="button" data-d="1" aria-label="Case suivante" style="'+B+'width:44px;background:var(--accent,#1f4ea0)">▶</button><button type="button" data-d="8" aria-label="Réduire" style="'+B+'width:30px;font-size:13px">✕</button>';
+    setTimeout(place,0)}
+  var dernier=0;function clic(e){var b=e.target.closest&&e.target.closest("button");if(!b)return;var t=Date.now();if(e.type==="click"&&t-dernier<400)return;dernier=t;var d=+b.dataset.d;
+    if(d===8||d===9){rep=d===8;try{localStorage.setItem("scolanova-nav-rep",rep?"1":"0")}catch(x){}dessin();if(cur)cur.focus()}else aller(d)}
+  function montrer(){if(!bar){bar=document.createElement("div");bar.id="notes_nav";bar.setAttribute("style","position:fixed;z-index:99999;display:flex;gap:6px;padding:3px;border-radius:22px;background:rgba(255,255,255,.55);box-shadow:0 1px 6px rgba(0,0,0,.25)");
+    bar.addEventListener("mousedown",function(e){e.preventDefault()});bar.addEventListener("touchstart",function(e){e.preventDefault();clic(e)},{passive:false});bar.addEventListener("click",clic);document.body.appendChild(bar);dessin()}
+    bar.style.display="flex";place();setTimeout(place,250);setTimeout(place,600)}
   function cacher(){if(bar)bar.style.display="none"}
-  document.addEventListener("focusin",function(e){var i=e.target;if(i&&i.tagName==="INPUT"&&(i.classList.contains("ni")||i.hasAttribute("data-f"))&&!i.readOnly){cur=i;i.setAttribute("enterkeyhint","next");montrer()}});
-  document.addEventListener("focusout",function(){setTimeout(function(){var a=document.activeElement;if(!a||a.tagName!=="INPUT"||!(a.classList.contains("ni")||a.hasAttribute("data-f")))cacher()},150)});
-  document.addEventListener("keydown",function(e){if(e.key==="Enter"&&e.target&&e.target.tagName==="INPUT"&&(e.target.classList.contains("ni")||e.target.hasAttribute("data-f"))&&!e.target.readOnly){e.preventDefault();cur=e.target;aller(1)}});
+  document.addEventListener("focusin",function(e){var i=e.target;if(est(i)){cur=i;i.setAttribute("enterkeyhint","next");montrer();setTimeout(function(){try{i.scrollIntoView({block:"start",behavior:"auto"});window.scrollBy(0,-90)}catch(x){}place()},350)}});
+  document.addEventListener("focusout",function(){setTimeout(function(){if(!est(document.activeElement))cacher()},150)});
+  document.addEventListener("keydown",function(e){if(e.key==="Enter"&&est(e.target)){e.preventDefault();cur=e.target;aller(1)}});
   if(window.visualViewport){window.visualViewport.addEventListener("resize",place);window.visualViewport.addEventListener("scroll",place)}
+  window.addEventListener("scroll",place,{passive:true});
 })();
 </script>
 </body>
