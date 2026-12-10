@@ -3105,5 +3105,23 @@ new MutationObserver(function(){if(document.body.classList.contains("locked")){i
   window.addEventListener("scroll",place,{passive:true});
 })();
 </script>
+<style id="lisible">
+/* lisibilité de la saisie : noms et notes en gras, nom ajusté à la largeur */
+.nrow .nm,li .t.nmx{white-space:nowrap;overflow:hidden;font-weight:800;min-width:0}
+.nrow .nm{flex:1}
+.ng input,input.ni[data-k]{font-weight:800;font-size:18px;height:37px;box-sizing:border-box;padding-top:0;padding-bottom:0}
+.ng input::placeholder{font-weight:400;font-size:13.6px}
+</style>
+<script>
+(function(){
+  function fit(el,max,min){if(!el||!el.clientWidth)return;el.style.fontSize=max+"px";var f=max;while(el.scrollWidth>el.clientWidth+1&&f>min){f-=1;el.style.fontSize=f+"px"}}
+  function passe(){var L=document.getElementById("list");if(!L)return;
+    L.querySelectorAll(".nrow").forEach(function(r){var nm=r.querySelector(".nm");if(!nm){nm=document.createElement("span");nm.className="nm";Array.prototype.slice.call(r.childNodes).forEach(function(c){if(!(c.nodeType===1&&c.classList.contains("num")))nm.appendChild(c)});r.appendChild(nm)}fit(nm,24,11)});
+    L.querySelectorAll("li .txt > .t").forEach(function(t){if(t.closest("li")&&t.closest("li").querySelector("input.ni[data-k]")){t.classList.add("nmx");fit(t,19,11)}})}
+  var tm=0;function plan(){clearTimeout(tm);tm=setTimeout(passe,30)}
+  document.addEventListener("DOMContentLoaded",function(){var L=document.getElementById("list");if(L)new MutationObserver(plan).observe(L,{childList:true,subtree:true});plan()});
+  window.addEventListener("resize",plan);
+})();
+</script>
 </body>
 </html>
