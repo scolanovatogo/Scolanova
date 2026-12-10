@@ -3100,7 +3100,12 @@ new MutationObserver(function(){if(document.body.classList.contains("locked")){i
   function cacher(){if(bar)bar.style.display="none"}
   document.addEventListener("focusin",function(e){var i=e.target;if(est(i)){cur=i;i.setAttribute("enterkeyhint","next");montrer();setTimeout(function(){try{i.scrollIntoView({block:"start",behavior:"auto"});window.scrollBy(0,-90)}catch(x){}place()},350)}});
   document.addEventListener("focusout",function(){setTimeout(function(){if(!est(document.activeElement))cacher()},150)});
-  document.addEventListener("keydown",function(e){if(e.key==="Enter"&&est(e.target)){e.preventDefault();cur=e.target;aller(1)}});
+  document.addEventListener("keydown",function(e){if(!est(e.target)||e.altKey||e.ctrlKey||e.metaKey)return;var i=e.target,k=e.key,d=0;
+    if(k==="Enter")d=e.shiftKey?-1:1;
+    else if(k==="ArrowDown")d=1;else if(k==="ArrowUp")d=-1;
+    else if(k==="ArrowRight"&&i.selectionEnd===i.value.length)d=1;
+    else if(k==="ArrowLeft"&&i.selectionStart===0)d=-1;
+    if(d){e.preventDefault();cur=i;aller(d)}});
   if(window.visualViewport){window.visualViewport.addEventListener("resize",place);window.visualViewport.addEventListener("scroll",place)}
   window.addEventListener("scroll",place,{passive:true});
 })();
