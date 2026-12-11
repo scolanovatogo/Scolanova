@@ -608,7 +608,7 @@ function renderNotes(){if(ENS&&ensSt)$("#lead").textContent=ensSt;
     const e=els[nst.i],n=getN(e.id,nst.m,nst.p)||{};
     const o0={i1:n.i1??"",i2:n.i2??"",dv:n.dv??"",cp:n.cp??""};nst.d={id:e.id,m:nst.m,p:nst.p,vals:{...o0},orig:{...o0}};
     L.innerHTML=`<li class="nli"><div class="nrow"><span class="num">${nst.i+1}</span>${ENT.eleves.title(e)}</div><div class="s" style="padding:0 14px 8px 58px">Élève ${nst.i+1} sur ${els.length}</div><div class="ng">${F.map(f=>`<input inputmode="decimal" placeholder="${f[1]}" aria-label="${f[1]}" data-e="${e.id}" data-f="${f[0]}" value="${esc(n[f[0]]??"")}">`).join("")}</div><div class="nres" id="r${e.id}">${resTxt(calc(n,coef))}</div><div class="nav2"><button class="btnline" id="pv2" ${nst.i===0?"disabled":""}>Précédent</button><button class="btnline" id="nx">Élève suivant</button></div><div class="nav2" style="padding:0 14px 6px"><button class="btnline" id="sv" style="background:var(--accent);color:var(--on-accent)">Enregistrer</button><button class="btnline" id="ncl">Fermer</button></div><div class="s" id="nmsg" role="status" style="padding:0 14px 12px 58px;color:var(--accent)"></div></li>`;
-    $("#ncl").onclick=()=>commitNotes(()=>{if(ENS){ensQuit();return}nst.v="m";render()});$("#sv").onclick=()=>commitNotes(()=>{renderNotes();const x=$("#nmsg");if(x)x.textContent="Notes enregistrées."});
+    $("#ncl").onclick=()=>commitNotes(()=>{nst.v="m";render()});if(ENS)ensQInit();$("#sv").onclick=()=>commitNotes(()=>{renderNotes();const x=$("#nmsg");if(x)x.textContent="Notes enregistrées."});
     $("#pv2").onclick=()=>commitNotes(()=>{nst.i--;nst.foc=true;renderNotes()});
     $("#nx").onclick=()=>commitNotes(()=>{if(nst.i>=els.length-1){renderNotes();$("#nmsg").textContent="Vous avez atteint le dernier élève de la classe. Les notes sont enregistrées.";return}nst.i++;nst.foc=true;renderNotes()});
     if(nst.foc){nst.foc=false;const fi=L.querySelector("input");if(fi)fi.focus()}
@@ -629,7 +629,7 @@ function notesInput(e){
   t.style.borderColor=ok?"":"var(--accent)";t.style.outline=ok?"":"2px solid var(--accent)";
   {const m=$("#nmsg");if(m)m.textContent=ok?"":NOTE_MSG(t.value)}
   if(!ok)return;
-  nst.d.vals[t.dataset.f]=v;
+  nst.d.vals[t.dataset.f]=v;if(ENS)ensQPaint($("#ncl"),ensQState());
   const C=db.classes.find(c=>c.classe===nst.c);
   $("#r"+nst.d.id).textContent=resTxt(calc(nst.d.vals,+db.matieres.find(m=>m.niveau===C.niveau&&m.matiere===nst.m).coef));
 }
@@ -835,7 +835,7 @@ const abMat=n=>ABM[n]||(String(n).length>16?String(n).slice(0,14)+".":n);
 function fdate(v){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||"");return m?m[3]+"/"+m[2]+"/"+m[1]:(v||"")}
 function bulM2(C,p,D,k){
   const M=bulModel(C,p,D,k),r=M.r,eff=M.eff;
-  const G=m=>/^(Français|Anglais|ECM|Histo|Allemand|Espagnol|Philosophie)/.test(m)?0:/^(Maths|PCT|SVT|Informatique)/.test(m)?1:2;
+  const G=grpMat;
   const rows=D.mats.map((m,i)=>{const n=getN(r.id,m.matiere,p)||{},a=M.lines[i],f=v=>v===""||v==null?"":fmScore(nn(v));return{g:G(m.matiere),m,x:r.per[m.matiere],c:[abMat(a[0]),f(n.i1),f(n.i2),f(n.dv),a[2],a[3]==="—"?"":a[3],a[4],a[5],ordR(a[6]==="—"?"":a[6]),a[7]==="—"?"":a[7],a[8]]}});
   const perf=[0,1,2].map(g=>{let s=0,c=0;rows.filter(o=>o.g===g&&o.x.mo!=null).forEach(o=>{s+=o.x.mp;c+=+o.m.coef});return c?s/c:null});
   const trims=PERS(C).map((pp,jj)=>{if(jj>PERS(C).indexOf(p))return{l:pp,v:null,rk:""};const d=bulData(C,pp),x=d.rows.find(y=>y.id===r.id);return{l:pp,v:x.mg,rk:x.mg!=null?ord(d.rkG[r.id]):""}});
@@ -925,9 +925,17 @@ const EXN={BEPC:["3e"],Probatoire:NIV.filter(n=>/^Première/.test(n)),"Bac 2":NI
 const exTypes=()=>Object.keys(EXN).filter(t=>db.classes.some(c=>EXN[t].includes(c.niveau)));
 const sx=v=>{v=String(v||"").trim().toLowerCase();return/^(f|fille|fem)/.test(v)?"Féminin":/^(m|g|masc|gar)/.test(v)?"Masculin":""};
 const xCands=x=>{const E=db.etab.nom,L=db.eleves.filter(e=>db.classes.some(c=>c.classe===e.classe&&EXN[x.type].includes(c.niveau))).map(e=>({k:"i"+e.id,nom:e.nom,prenom:e.prenom,sexe:sx(e.sexe),etab:E}));x.ext.forEach((e,i)=>L.push({k:"x"+i,nom:e.nom,prenom:e.prenom,sexe:sx(e.sexe),etab:e.etab||"—"}));return L.sort((a,b)=>(a.nom+" "+a.prenom).localeCompare(b.nom+" "+b.prenom,"fr"))};
-const XPEU=/agri|dessin|\bev\b|éducation visuelle|education visuelle|arabe|couture|cahier|cabier|\beps\b|sport|ménager|menager|musique|chant|manuel/i;
-const xNoms=type=>{const m=[];db.matieres.filter(r=>EXN[type].includes(r.niveau)).forEach(r=>{if(!m.includes(r.matiere))m.push(r.matiere)});return m};
-const xMats=x=>{const m=[];db.matieres.filter(r=>EXN[x.type].includes(r.niveau)&&!(x.excl||[]).includes(r.matiere)).forEach(r=>{if(!m.find(y=>y.n===r.matiere))m.push({n:r.matiere,c:+r.coef||1})});return m.map(y=>({n:y.n,c:x.coefs[y.n]!=null&&x.coefs[y.n]!==""?+x.coefs[y.n]:y.c}))};
+/* Classement des matières (bulletin et examens blancs) : 0 = littéraires, 1 = scientifiques (ce sont les matières fondamentales), 2 = autres (facultatives : EPS, dessin, éwé, kabyè, arabe, informatique, couture…).
+   Les différentes écritures d'une même matière sont reconnues (Maths / Mathématiques, PCT / Physique-Chimie / PC, ECM / Éducation civique et morale, Histoire-Géo / Histoire-Géographie…). */
+const normMat=m=>String(m||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+const grpMat=m=>{const n=normMat(m);
+  if(/^(francais|anglais|ecm|education civique|histo|philo|allemand|espagnol)/.test(n)||/^hg\b/.test(n))return 0;
+  if(/^(math|physique|sciences physiques|chimie|sciences de la vie|sciences naturelles)/.test(n)||/^(pct|pc|svt)\b/.test(n))return 1;
+  return 2}
+/* une même matière écrite autrement (Maths / Mathématiques, PCT / Physique-Chimie…) compte pour une seule */
+const canMat=m=>{const n=normMat(m);return /^math/.test(n)?"maths":/^(pct|pc)\b|^physique|^sciences physiques|^chimie/.test(n)?"pct":/^(svt\b|sciences de la vie|sciences naturelles)/.test(n)?"svt":/^histo|^hg\b/.test(n)?"histo":/^(ecm|education civique)/.test(n)?"ecm":n};
+const xNoms=type=>{const m=[];db.matieres.filter(r=>EXN[type].includes(r.niveau)).forEach(r=>{if(!m.some(n=>canMat(n)===canMat(r.matiere)))m.push(r.matiere)});return m};
+const xMats=x=>{const m=[],ex=new Set((x.excl||[]).map(canMat));db.matieres.filter(r=>EXN[x.type].includes(r.niveau)&&!ex.has(canMat(r.matiere))).forEach(r=>{if(!m.find(y=>canMat(y.n)===canMat(r.matiere)))m.push({n:r.matiere,c:+r.coef||1})});return m.map(y=>({n:y.n,c:x.coefs[y.n]!=null&&x.coefs[y.n]!==""?+x.coefs[y.n]:y.c}))};
 const xMoy=(x,k,M)=>{const N=x.notes[k]||{};if(!M.some(m=>nn(N[m.n])!=null))return null;const T=M.reduce((s,m)=>s+m.c,0);return T?M.reduce((s,m)=>s+(nn(N[m.n])||0)*m.c,0)/T:null};
 function xGroups(x){const M=xMats(x),I=xCands(x).map(c=>({e:c,ref:xMoy(x,c.k,M)})).filter(r=>r.ref!=null),E=[...new Set(I.map(r=>r.e.etab))].sort();return[{t:"Général",l:I},...E.map(n=>({t:"Établissement : "+n,l:I.filter(r=>r.e.etab===n)}))]}
 function natDec(e,C,p){const ps=PERS(C);if(p!==ps[ps.length-1])return"";const t=C.niveau==="3e"?"BEPC":/^Première/.test(C.niveau)?"Probatoire":/^Terminale/.test(C.niveau)?"Bac 2":"";if(!t||!(db.nat||{})[t])return"";const ok=e.nat&&e.nat[t],f=sx(e.sexe)==="Féminin";return ok?(f?"Admise":"Admis")+" à l’examen du "+t:(f?"Ajournée":"Ajourné")+" à l’examen du "+t}
@@ -1036,16 +1044,15 @@ function renderExamENS(){
   $("#xe_m").onchange=e=>{xe.m=e.target.value;renderExamENS();scrollTo(0,0)};
   if(!xe.m){L.innerHTML='<li class="hint">'+esc(x.type)+' blanc — session du '+esc(x.session)+'. Choisissez votre matière : la liste des '+cs.length+' candidats apparaît, numérotée dans l’ordre alphabétique.</li>';return}
   L.innerHTML=`<li class="hint">${esc(x.type)} blanc — session du ${esc(x.session)} · ${esc(xe.m)} · ${cs.length} candidats. Entrez la note sur 20 de chaque candidat.</li>`+cs.map(c=>`<li style="display:flex;align-items:center;gap:10px;padding:8px 14px"><span class="num" style="min-width:34px">${c.n}</span><span class="txt" style="flex:1"><div class="t">${esc((c.nom||"").toUpperCase()+" "+(c.prenom||""))}</div><div class="s">${esc(c.etab||"")}</div></span><input class="ni" inputmode="decimal" data-k="${esc(c.k)}" value="${esc((db.xn||{})[xnKey(x.id,c.k,xe.m)]??"")}" aria-label="Note de ${esc(c.nom||"")}" style="width:72px"></li>`).join("")+`<li style="padding:12px 14px"><button type="button" class="btnline" id="xe_q" style="width:100%;background:var(--accent);color:var(--on-accent)">Terminer et quitter</button></li>`;
+  const xeSt=()=>{let n=0;cs.forEach(c=>{if(String((db.xn||{})[xnKey(x.id,c.k,xe.m)]??"")!=="")n++});return{n,t:cs.length,s:n===0?0:(n===cs.length?2:1)}};
+  ensQPaint($("#xe_q"),xeSt());
   $("#xe_q").onclick=async()=>{const bad=[...L.querySelectorAll("input.ni")].find(i=>!noteValide(i.value));
     if(bad){$("#lead").textContent=NOTE_MSG(bad.value)+" Corrigez-la avant de quitter.";bad.focus();return}
-    const b=$("#xe_q");b.disabled=true;b.textContent="Envoi des notes…";ensPush();
-    for(let n=0;n<40;n++){await new Promise(r=>setTimeout(r,250));if(!syncPending())break}
-    if(syncPending()){b.disabled=false;b.textContent="Terminer et quitter";$("#lead").textContent="Les notes n’ont pas pu être envoyées. Vérifiez la connexion puis réessayez ; ne quittez pas encore.";return}
-    ensQuit()};
+    ensFinish(xeSt(),$("#xe_q"),"candidat")};
   L.oninput=e=>{const i=e.target;if(!i.classList||!i.classList.contains("ni")||i.dataset.k===undefined)return;const v=i.value.trim().replace(",","."),ok=noteValide(v);i.style.outline=ok?"":"2px solid var(--accent)";i.style.borderColor=ok?"":"var(--accent)";db.xn=db.xn||{};const key=xnKey(x.id,i.dataset.k,xe.m);
-    if(!ok){delete db.xn[key];save();$("#lead").textContent=NOTE_MSG(i.value)+" Cette note ne sera pas envoyée tant qu’elle n’est pas corrigée.";return}
+    if(!ok){delete db.xn[key];save();ensQPaint($("#xe_q"),xeSt());$("#lead").textContent=NOTE_MSG(i.value)+" Cette note ne sera pas envoyée tant qu’elle n’est pas corrigée.";return}
     if(!L.querySelector("input.ni[style*='outline: 2px']"))$("#lead").textContent=ensSt||"";
-    if(v==="")delete db.xn[key];else db.xn[key]=v;save()};
+    if(v==="")delete db.xn[key];else db.xn[key]=v;save();ensQPaint($("#xe_q"),xeSt())};
   L.onkeydown=e=>{const i=e.target;if(!i.classList||!i.classList.contains("ni")||e.key!=="Enter")return;const all=[...L.querySelectorAll("input.ni")],j=all.indexOf(i)+1;if(all[j]){e.preventDefault();all[j].focus();all[j].select()}};
 }
 
@@ -1060,7 +1067,7 @@ function renderExamen(){
     $("#xnew").onclick=()=>go("n");$("#xnat").onclick=()=>go("a");L.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{xst.s="n";go("x",+b.dataset.x)});return}
   if(xst.v==="n"){
     card(`<label>Type d’examen blanc</label><select id="xt">${T.map(t=>`<option>${t}</option>`).join("")}</select><label>Session (date du jour)</label><input id="xs" value="${new Date().toLocaleDateString("fr-FR",{day:"numeric",month:"long",year:"numeric"})}" readonly><label>Des candidats d’autres établissements participent-ils à cet examen ?</label><select id="xq"><option value="n">Non : seulement les élèves de notre établissement</option><option value="o">Oui : je saisis leurs noms</option></select><label>Matières de cet examen (décochez celles qui ne sont pas programmées)</label><div id="xmat" class="s"></div><div id="xext" style="display:none"><label>Une ligne par candidat : Nom ; Prénoms ; Sexe ; Établissement</label><textarea id="xp" style="width:100%;min-height:90px"></textarea><label>ou un fichier Excel (colonnes Nom, Prénoms, Sexe, Établissement)</label><input type="file" id="xf" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"></div><div class="btns" style="margin-top:12px"><button class="btnline" id="xno">Annuler</button><button class="ok" id="xok">Continuer</button></div><div class="err" id="xe" role="status"></div>`);
-    const xml=()=>{const t=$("#xt").value;$("#xmat").innerHTML=xNoms(t).map((n,i)=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-mn="${esc(n)}" ${XPEU.test(n)?"":"checked"}> ${esc(n)}</label>`).join("")||"Aucune matière pour ce niveau."};xml();$("#xt").onchange=xml;
+    const xml=()=>{const t=$("#xt").value;$("#xmat").innerHTML=xNoms(t).map((n,i)=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-mn="${esc(n)}" ${grpMat(n)===2?"":"checked"}> ${esc(n)}</label>`).join("")||"Aucune matière pour ce niveau."};xml();$("#xt").onchange=xml;
     $("#xno").onclick=()=>go("l");$("#xq").onchange=e=>{$("#xext").style.display=e.target.value==="o"?"":"none"};
     $("#xok").onclick=()=>{const type=$("#xt").value,session=$("#xs").value.trim();if(!session)return $("#xe").textContent="Saisissez la date de la session.";
       const mk=ext=>{const y={id:db.seq++,type,session,coefs:{},ext,notes:{},open:true,excl:[...document.querySelectorAll("#xmat input[data-mn]")].filter(i=>!i.checked).map(i=>i.dataset.mn)};db.exams.push(y);save();xst.s="n";go("x",y.id)},f=$("#xq").value==="o"?$("#xf").files[0]:null;
@@ -1074,7 +1081,7 @@ function renderExamen(){
     $("#nt2").onchange=e=>{xst.nt=e.target.value;renderExamen()};$("#xfm").onclick=()=>go("l");
     L.querySelectorAll("input[data-e]").forEach(c=>c.onchange=()=>{const e=db.eleves.find(y=>String(y.id)===c.dataset.e);e.nat=e.nat||{};e.nat[t]=c.checked;save();$("#nc").textContent=E.filter(y=>y.nat&&y.nat[t]).length});
     $("#xsv").onclick=()=>{db.nat[t]=true;save();$("#xm").textContent="Résultats enregistrés : le bulletin de fin d’année en tient compte."};return}
-  const M=xMats(x),C=xCands(x),on="background:var(--accent);color:var(--on-accent)",head=`<div class="s"><b>${esc(x.type)} blanc — session du ${esc(x.session)}</b> · ${C.length} candidats</div><div class="nav2" style="padding:8px 0;gap:6px;flex-wrap:wrap"><button class="btnline" data-s="n" style="${xst.s==="n"?on:""}">Notes</button><button class="btnline" data-s="r" style="${xst.s==="r"?on:""}">Résultats</button><button class="btnline" data-s="c" style="${xst.s==="c"?on:""}">Classement</button><button class="btnline" id="xmt">Matières</button><button class="btnline" id="xfm">Fermer</button><button class="btnline" id="xdel">Supprimer</button></div>${xst.mt?`<div class="box" style="margin-bottom:8px"><div class="s">Matières retenues pour cet examen :</div>${xNoms(x.type).map(n=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-mx="${esc(n)}" ${(x.excl||[]).includes(n)?"":"checked"}> ${esc(n)}</label>`).join("")}</div>`:""}`;
+  const M=xMats(x),C=xCands(x),on="background:var(--accent);color:var(--on-accent)",head=`<div class="s"><b>${esc(x.type)} blanc — session du ${esc(x.session)}</b> · ${C.length} candidats</div><div class="nav2" style="padding:8px 0;gap:6px;flex-wrap:wrap"><button class="btnline" data-s="n" style="${xst.s==="n"?on:""}">Notes</button><button class="btnline" data-s="r" style="${xst.s==="r"?on:""}">Résultats</button><button class="btnline" data-s="c" style="${xst.s==="c"?on:""}">Classement</button><button class="btnline" id="xmt">Matières</button><button class="btnline" id="xfm">Fermer</button><button class="btnline" id="xdel">Supprimer</button></div>${xst.mt?`<div class="box" style="margin-bottom:8px"><div class="s">Matières retenues pour cet examen :</div><button type="button" class="btnline" id="xaut">Retirer les matières « autres » (EPS, éwé, kabyè, dessin…)</button>${xNoms(x.type).map(n=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-mx="${esc(n)}" ${(x.excl||[]).some(z=>canMat(z)===canMat(n))?"":"checked"}> ${esc(n)}</label>`).join("")}</div>`:""}`;
   let body;
   if(xst.s==="n")body=`<div class="s" style="padding-bottom:6px">Coefficients en haut. Moyenne = somme(note × coef) / somme des coefficients.</div><div style="overflow-x:auto"><table class="st"><thead><tr><th>Candidat</th>${M.map(m=>`<th>${esc(m.n)}<br><input class="ni" data-c="${esc(m.n)}" value="${m.c}" inputmode="decimal" readonly tabindex="-1" style="background:var(--bg);opacity:.85"></th>`).join("")}<th>Moy.</th></tr></thead><tbody>${C.map((c,ci)=>`<tr><td class="l">${ci+1}. ${esc(c.nom+" "+c.prenom)}<div class="s">${esc(c.etab)}</div></td>${M.map(m=>`<td><input class="ni" data-k="${c.k}" data-m="${esc(m.n)}" value="${esc((x.notes[c.k]||{})[m.n]??"")}" inputmode="decimal"></td>`).join("")}<td id="mo_${c.k}">${fm(xMoy(x,c.k,M))}</td></tr>`).join("")}</tbody></table></div>${xCtl(x)}`;
   else if(xst.s==="c")body=`<div class="s" style="padding-bottom:4px">Classement de l’examen blanc du ${esc(x.type)} — session du ${esc(x.session)}. Général, puis par établissement (ex = ex æquo ; admis à partir de 10).</div>${xClass(x).map(clsT).join("")}<div class="btns" style="margin-top:12px"><button class="btnline" id="xpdf">PDF</button></div><div class="s" id="xm" role="status" style="padding-top:6px"></div>`;
@@ -1082,6 +1089,7 @@ function renderExamen(){
   card(head+body);
   L.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{xst.s=b.dataset.s;renderExamen()});$("#xfm").onclick=()=>go("l");
   $("#xmt").onclick=()=>{xst.mt=!xst.mt;renderExamen()};
+  if($("#xaut"))$("#xaut").onclick=()=>{x.excl=xNoms(x.type).filter(n=>grpMat(n)===2);save();if(x.open)syncRef().catch(()=>{});renderExamen()};
   L.querySelectorAll("input[data-mx]").forEach(i=>i.onchange=()=>{x.excl=[...L.querySelectorAll("input[data-mx]")].filter(c=>!c.checked).map(c=>c.dataset.mx);save();if(x.open)syncRef().catch(()=>{});renderExamen()});
   $("#xdel").onclick=async()=>{if(await confirmUI("Supprimer cet examen blanc ?","Supprimer")){db.exams=db.exams.filter(y=>y.id!==x.id);save();go("l")}};
   if($("#xpdf"))$("#xpdf").onclick=()=>saveDoc(xst.s==="c"?examClassPDF(x):examPDF(x),(xst.s==="c"?"Classement-examen-blanc-":"Examen-blanc-")+x.type+".pdf",t=>{$("#xm").textContent=t});
@@ -1411,7 +1419,7 @@ async function ensLinkIsCurrent(){
   const active=await syGet("teacherLink");
   return !!active&&active.token===ensGeneration&&Number.isFinite(active.exp)&&Date.now()<=active.exp;
 }
-let ensT=null,ensBusy=false,ensErr="",refT=null,ensSt="",ensGeneration="",ensExpired=false;
+let ensT=null,ensBusy=false,ensErr="",refT=null,ensSt="",ensGeneration="",ensExpired=false,ensFail=false,ensBack=false;
 /* Travail hors connexion : tout est enregistré sur l'appareil ; ce qui n'a pas pu partir au serveur est marqué « en attente »
    (mémorisé même si l'application est fermée) et renvoyé automatiquement dès que le réseau revient. */
 const PEND="scolanova-sync-attente-"+LS;let dirty=0,nbT=null;
@@ -1419,13 +1427,18 @@ const syncPending=()=>{try{return !!localStorage.getItem(PEND)}catch(e){return f
 function markDirty(){dirty++;try{localStorage.setItem(PEND,String(Date.now()))}catch(e){}netBar()}
 function markClean(d0){if(d0!==dirty)return;const was=syncPending();try{localStorage.removeItem(PEND)}catch(e){}netBar(was?"ok":"")}
 function netBar(flash,ftxt){
-  let b=document.getElementById("net_bar");const off=navigator.onLine===false,pend=syncPending()||dsPending();let txt="",bg="";
+  let b=document.getElementById("net_bar");const off=navigator.onLine===false,pend=syncPending()||dsPending();let txt="",bg="",fg="#1f2a44";
+  if(ENS){
+    if(flash==="ok"){txt=ftxt||"✅ Notes envoyées à l’administration.";bg="#e6f4ea";ensBack=false;clearTimeout(nbT);nbT=setTimeout(()=>netBar(),3500)}
+    else if(off||ensFail){txt=off?"📴 Hors connexion : vos notes ne sont PAS envoyées. Elles restent sur votre téléphone et ne seront pas prises en compte (moyennes, bulletins) tant qu’elles ne sont pas envoyées. Elles partiront dès le retour de la connexion.":"⚠️ Vos notes n’ont pas pu être envoyées à l’administration. Elles restent sur votre téléphone et ne seront pas prises en compte tant qu’elles ne sont pas envoyées. Nouvelle tentative automatique…";bg="#fde0e0";fg="#7a1212"}
+    else if(ensBack||pend){txt=ensBack?"🔄 Connexion rétablie… envoi des notes en cours…":"🔄 Envoi des notes en cours…";bg="#e8f0fe"}
+  }else{
   if(flash==="ok"){txt=ftxt||"✅ Données synchronisées.";bg="#e6f4ea";clearTimeout(nbT);nbT=setTimeout(()=>netBar(),3500)}
   else if(off){txt="📴 Hors connexion : vous pouvez continuer à travailler tranquillement. Tout est enregistré sur cet appareil"+(pend?" et la synchronisation est en attente de la connexion.":".");bg="#fff4e0"}
-  else if(pend){txt="🔄 Synchronisation des modifications en attente…";bg="#e8f0fe"}
+  else if(pend){txt="🔄 Synchronisation des modifications en attente…";bg="#e8f0fe"}}
   if(!txt){if(b)b.remove();return}
   if(!b){b=document.createElement("div");b.id="net_bar";b.setAttribute("role","status");document.body.insertBefore(b,document.body.firstChild)}
-  b.style.cssText="position:sticky;top:0;z-index:20;padding:8px 14px;font:13px/1.35 system-ui,sans-serif;color:#1f2a44;border-bottom:1px solid rgba(0,0,0,.12);background:"+bg;b.textContent=txt}
+  b.style.cssText="position:sticky;top:0;z-index:20;padding:8px 14px;font:13px/1.35 system-ui,sans-serif;color:"+fg+";border-bottom:1px solid rgba(0,0,0,.12);background:"+bg+(ENS&&(off||ensFail)?";font-weight:600":"");b.textContent=txt}
 const adminSync=()=>!ENS&&db&&db.sync&&db.sync.key&&DB_URL&&window.licOK&&window.licOK()&&window.licKt&&!!window.licKt();
 async function flushRef(){
   if(!adminSync())return;if(navigator.onLine===false){netBar();return}
@@ -1802,9 +1815,36 @@ function ensLock(){const o=enG(),ids=Object.keys(o.u);if(!ids.length||document.g
   w.querySelector("#el_ok").onclick=go;w.querySelector("#el_c").onkeydown=ev=>{if(ev.key==="Enter")go()};w.querySelector("#el_o").onclick=()=>{enCur=null;enLast=Date.now();w.remove()};w.querySelector("#el_c").focus()}
 if(ENS){["pointerdown","keydown","touchstart","scroll"].forEach(t=>document.addEventListener(t,()=>{if(enCur)enLast=Date.now()},{passive:true,capture:true}));
   setInterval(()=>{try{if(!Object.keys(enG().u).length)return;if(!enInit){enInit=1;ensLock();return}if(enCur&&Date.now()-enLast>3e5){ensLock();render()}}catch(e){}},3000);setTimeout(()=>{try{if(!enInit&&Object.keys(enG().u).length){enInit=1;ensLock()}}catch(e){}},600)}
+/* Lien enseignant : barre d'état du réseau et bouton « Terminer et quitter » (rouge / orange / vert) */
+if(ENS){window.addEventListener("offline",()=>netBar());
+  window.addEventListener("online",()=>{if(syncPending()){ensBack=true;netBar();ensPush()}else netBar("ok","✅ Connexion rétablie.")});
+  setInterval(()=>{if(syncPending()&&navigator.onLine!==false&&!ensBusy)ensPush()},15000);setTimeout(()=>netBar(),300)}
+const QCOL=["#c62828","#ef6c00","#2e7d32"];
+function ensQPaint(b,st){if(!b||!st)return;b.style.background=QCOL[st.s];b.style.color="#fff";b.style.borderColor=QCOL[st.s]}
+function ensQState(){
+  if(!ENS||tab!=="notes"||nst.v!=="s")return null;
+  const C=db.classes.find(c=>c.classe===nst.c);if(!C||!nst.m||!nst.p)return null;
+  const els=db.eleves.filter(e=>e.classe===C.classe).sort(ENT.eleves.sort);if(!els.length)return null;
+  let n=0,lastHas=false;
+  els.forEach((e,i)=>{const v=(nst.d&&nst.d.id===e.id)?nst.d.vals:(getN(e.id,nst.m,nst.p)||{});const has=["i1","i2","dv","cp"].some(f=>String(v[f]??"").trim()!=="");if(has){n++;if(i===nst.i)lastHas=true}});
+  const last=nst.i>=els.length-1;
+  return{n,t:els.length,s:n===0?0:((last&&lastHas)||n===els.length?2:1)}}
+function ensQInit(){const b=$("#ncl");if(!ENS||!b)return;b.textContent="Terminer et quitter";b.onclick=()=>commitNotes(()=>ensFinish(ensQState(),b,"élève"));ensQPaint(b,ensQState())}
+async function ensFinish(st,b,unit){
+  if(!st)st={s:2,n:1,t:1};
+  const go=async()=>{
+    if(ensExpired){ensMsg("Lien expiré ou remplacé : vos notes n’ont PAS été envoyées. Demandez à l’administration le lien actuel.");return}
+    const t0=b.textContent;b.disabled=true;b.textContent="Envoi des notes…";ensPush();
+    for(let n=0;n<40;n++){await new Promise(r=>setTimeout(r,250));if(!syncPending()&&!ensFail)break}
+    b.disabled=false;b.textContent=t0;
+    if(syncPending()||ensFail){ensMsg(navigator.onLine===false?"📴 Vous êtes hors connexion : vos notes ne sont pas envoyées et ne seront pas prises en compte. Ne quittez pas : attendez le retour de la connexion, puis touchez de nouveau « Terminer et quitter ».":"Les notes n’ont pas pu être envoyées. Vérifiez la connexion puis touchez de nouveau « Terminer et quitter » ; ne quittez pas encore.");return}
+    ensQuit()};
+  if(st.s===0){if(await confirmUI("Aucune note n’a été saisie. Voulez-vous vraiment quitter ?","Oui, quitter"))go()}
+  else if(st.s===1){if(await confirmUI("Il reste "+(st.t-st.n)+" "+unit+"(s) sans note sur "+st.t+". Voulez-vous vraiment quitter ?","Oui, quitter"))go()}
+  else go()}
 function ensQuit(){enCur=null;try{window.close()}catch(e){}
   setTimeout(()=>{if(document.getElementById("equit"))return;const w=document.createElement("div");w.id="equit";w.style.cssText="position:fixed;inset:0;z-index:310;background:var(--bg,#fff);display:flex;align-items:center;justify-content:center;padding:20px;text-align:center";
-    w.innerHTML='<div class="lbox" style="width:min(100%,380px)"><h2 style="margin:0 0 8px">Notes enregistrées</h2><div class="s" style="margin-bottom:14px">Vous pouvez maintenant quitter cette page avec le bouton Accueil ou Retour de votre téléphone.</div><button type="button" id="eq_b">Reprendre la saisie</button></div>';
+    w.innerHTML='<div class="lbox" style="width:min(100%,380px)"><h2 style="margin:0 0 8px">Notes enregistrées</h2><div class="s" style="margin-bottom:14px">Vos notes ont bien été envoyées à l’administration. Vous pouvez maintenant quitter cette page avec le bouton Accueil ou Retour de votre téléphone.</div><button type="button" id="eq_b">Reprendre la saisie</button></div>';
     document.body.appendChild(w);w.querySelector("#eq_b").onclick=()=>{w.remove();ensLock();render()}},400)}
 function printCodes(){ensureCodes();save();const w=window.open("","_blank");if(!w){alert("Autorisez l’ouverture de fenêtres pour afficher les codes.");return}
   const P=[...db.profs].sort((a,b)=>a.nom.localeCompare(b.nom));
@@ -1814,8 +1854,8 @@ function autoRef(){markDirty();clearTimeout(refT);refT=setTimeout(flushRef,1500)
 const ensMsg=t=>{ensSt=t;const l=$("#lead");if(l)l.textContent=t};
 function ensPush(){if(ensExpired)return;markDirty();clearTimeout(ensT);ensT=setTimeout(async()=>{const d0=dirty,mp={};db.notes.forEach(n=>{mp[[n.e,n.m,n.p].map(x=>encodeURIComponent(x).replace(/\./g,"%2E")).join("~")]={e:n.e,m:n.m,p:n.p,i1:n.i1,i2:n.i2,dv:n.dv,cp:n.cp}});Object.keys(db.xn||{}).forEach(kk=>{try{const a=JSON.parse(kk),v=db.xn[kk];if(!Array.isArray(a)||v===""||v==null)return;const q={e:"xb"+a[0]+"-"+a[1],m:String(a[2]),p:"EXB"};mp[noteKeyOf(q)]={e:q.e,m:q.m,p:q.p,i1:"",i2:"",dv:"",cp:String(v)}}catch(e){}});try{
       if(!(await ensLinkIsCurrent())){ensExpired=true;clearTimeout(ensT);ensMsg("Lien expiré ou remplacé : la période de saisie est terminée, ou l’administration a généré un nouveau lien. Vos notes ne seront pas envoyées. Demandez le lien actuel.");return}
-      await syPatch("notes",mp);markClean(d0);ensMsg("Notes envoyées à l’administration.")
-    }catch(e){netBar();ensMsg("Impossible de vérifier le lien ou d’envoyer les notes. Vérifiez la connexion ; aucune note n’a été envoyée.")}},500)}
+      await syPatch("notes",mp);ensFail=false;markClean(d0);ensMsg("Notes envoyées à l’administration.")
+    }catch(e){ensFail=true;netBar();ensMsg("Impossible de vérifier le lien ou d’envoyer les notes. Vérifiez la connexion ; aucune note n’a été envoyée.")}},500)}
 async function ensLoad(){ensBusy=true;try{
   if(!(await ensLinkIsCurrent())){ensExpired=true;ensErr="Lien expiré ou remplacé : la période de saisie est terminée, ou l’administration a généré un nouveau lien. Demandez le lien actuel.";ensMsg(ensErr);ensBusy=false;render();return}
   const d=await syGet("ref");if(d){db.classes=d.classes||[];db.matieres=d.matieres||[];db.eleves=d.eleves||[];db.profs=d.profs||[];db.etab=Object.assign(etabDef(),d.etab||{});try{const o=enG();if(Object.keys(o.u).length&&db.etab.nom){if(o.n!==db.etab.nom){o.n=db.etab.nom;enS(o)}const el=document.getElementById("el_n");if(el)el.textContent=db.etab.nom}}catch(e){}db.xref=Array.isArray(d.exams)?d.exams:[];ORDER.splice(0,ORDER.length,...(ENSX?["examen"]:["notes",...(db.xref.length?["examen"]:[])]))}save()}catch(e){{const mm=String((e&&e.message)||"");ensErr=/^(clair|ancien)$/.test(mm)?"Données non chiffrées refusées pour votre sécurité. Demandez un nouveau lien à l’administration.":/absente|invalide/.test(mm)?"Lien incomplet : demandez à l’administration de vous renvoyer le lien complet.":"Impossible de charger les listes ("+(mm||"connexion")+").";}ensMsg(ensErr)}ensBusy=false;render()}
