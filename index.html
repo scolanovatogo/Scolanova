@@ -775,7 +775,7 @@ function renderBulletin(){
   const M=bulModel(C,bst.p,D,bst.i),r=M.r,tr=a=>`<tr>${a.map(x=>`<td>${esc(x)}</td>`).join("")}</tr>`;
   L.innerHTML=`<li class="bul"><div class="bhd"><div>${[(E.ministere||"").toUpperCase(),E.direction,E.inspection].map(esc).join("<br>")}<br><b>${esc(E.nom)}</b>${E.numero?"<br>N° "+esc(E.numero):""}<br>${esc(E.tel)}</div>${E.logo?`<img src="${E.logo}" alt="Logo" style="max-height:64px;align-self:center">`:""}<div class="br"><b>${esc((E.pays||"").toUpperCase())}</b><br>${esc(E.devise)}<br>Année sco : ${esc(anneeSco())}<br>Classe : ${esc(C.classe)}<br>Effectif : ${D.rows.length}<br>Sexe : ${esc(bst.i>=0?D.rows[bst.i].e.sexe:"")}<br>Statut : ${esc(D.rows[bst.i].e.statut)}</div></div>
   <div class="bh" style="text-align:center"><b>BULLETIN DU ${esc(pname(bst.p).toUpperCase())}</b></div>
-  <div class="bh" style="padding-top:0">Nom et prénom : <b>${ENT.eleves.title(D.rows[bst.i].e)}</b> · N° d’ordre : ${String(bst.i+1).padStart(3,"0")}</div>
+  <div class="bh" style="padding-top:0">Nom et prénom de l’élève : <b>${ENT.eleves.title(D.rows[bst.i].e)}</b> · N° d’ordre : ${String(bst.i+1).padStart(3,"0")}</div>
   <div class="bt"><table><thead><tr>${BH.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${M.lines.map(tr).join("")}<tr class="tot">${M.tot.map(x=>`<td><b>${esc(x)}</b></td>`).join("")}</tr></tbody></table></div>
   <div class="bt"><table><tbody>${M.others.map(tr).join("")}</tbody></table></div>
   <div class="bsum"><div><b>Moyenne de la période : ${fm(M.mg)}</b>${M.rk?" · rang "+M.rk:""}</div><div>Travail : ${esc(M.trav)}${M.ment?" · "+M.ment:""}</div><div class="s">Bilan de la classe : ${M.bilan}</div><div class="s">Absences : ------ · Retards : ------ · Conduite : ------</div><div class="s">Observation et décision du conseil :</div><div class="s">Nom et signature du professeur titulaire :</div><div class="s" style="margin-left:18px;font-weight:600">${esc(M.tit)}</div><div class="s">Fait à ${esc(E.lieu)}, le ${new Date().toLocaleDateString("fr-FR")} · Le ${titreDir()} : ${esc(E.directeur)}</div><div class="s">Édité le ${new Date().toLocaleDateString("fr-FR")} · Conservez précieusement ce bulletin. Il ne sera délivré aucun duplicata.</div></div>
@@ -1027,6 +1027,36 @@ function xBind(x){
 }
 const xe={id:null,m:"",p:""};
 const xnKey=(id,k,m)=>JSON.stringify([id,k,m]);
+/* Examen blanc à distance : notes déjà saisies. « xo » = notes déjà connues du serveur pour cet examen. Une note déjà saisie qui change
+   n'est envoyée qu'après confirmation de l'enseignant (toutes les notes de la matière, ou la liste des candidats concernés). */
+function xeInputs(){const L=document.getElementById("list");if(!L)return;L.querySelectorAll("input.ni[data-k]").forEach(i=>{if(document.activeElement===i)return;const v=String((db.xn||{})[xnKey(xe.id,i.dataset.k,xe.m)]??"");if(i.value!==v){i.value=v;i.style.outline="";i.style.borderColor=""}})}
+async function xePre(x,cs,mat){
+  const tag=x.id+"|"+mat;if(xe.pre===tag)return;xe.pre=tag;window.__xLoad=true;
+  const kill=setTimeout(()=>{window.__xLoad=false},8000);
+  try{
+    const url=syUrl("notes")+"?orderBy="+encodeURIComponent('"$key"')+"&startAt="+encodeURIComponent('"xb'+x.id+'-"')+"&endAt="+encodeURIComponent('"xb'+x.id+'-\uf8ff"');
+    const r=await fetch(url);if(!r.ok)throw 0;const v=await r.json();db.xo=db.xo||{};db.xn=db.xn||{};let ch=0;
+    if(v&&typeof v==="object")for(const [k,o] of Object.entries(v)){try{
+      const val=await syOpen(o,"notes/"+k);if(!noteOk(k,val)||val.p!=="EXB"||val.m!==mat)continue;
+      const mm=/^xb(\d+)-(.+)$/.exec(String(val.e));if(!mm||+mm[1]!==x.id||!cs.some(y=>y.k===mm[2]))continue;
+      const sv=String(val.cp??"").trim();if(sv===""||!noteValide(sv))continue;
+      const key=xnKey(x.id,mm[2],mat),prev=db.xo[key],cur=db.xn[key];
+      if(cur==null||cur===""||String(cur)===String(prev)){if(String(cur)!==sv){db.xn[key]=sv;ch++}}
+      db.xo[key]=sv}catch(e){}}
+    if(ch)save();
+  }catch(e){}
+  clearTimeout(kill);window.__xLoad=false;xeInputs()}
+async function xeCheck(x,cs,mat){
+  db.xo=db.xo||{};db.xn=db.xn||{};const rep=[];let tot=0;
+  cs.forEach(c=>{const k=xnKey(x.id,c.k,mat),o=db.xo[k],n=db.xn[k];if(o!=null&&o!=="")tot++;if(o!=null&&o!==""&&n!=null&&n!==""&&String(n)!==String(o))rep.push({k,c,o,n})});
+  if(rep.length){
+    const nm=c=>(c.nom||"").toUpperCase()+" "+(c.prenom||"");
+    const msg=rep.length>=tot&&tot>1?"Tous les candidats ("+tot+") ont déjà une note en "+mat+". Voulez-vous remplacer TOUTES les anciennes notes par les nouvelles ?":"Ces candidats ont déjà une note en "+mat+" :\n"+rep.map(r=>"• "+nm(r.c).trim()+" : "+r.o+" → "+r.n).join("\n")+"\nRemplacer les anciennes notes par les nouvelles ?";
+    const yes=await confirmUI(msg,"Oui, remplacer");
+    if(yes)rep.forEach(r=>{db.xo[r.k]=r.n});else{rep.forEach(r=>{db.xn[r.k]=r.o})}
+  }
+  cs.forEach(c=>{const k=xnKey(x.id,c.k,mat),n=db.xn[k];if(n!=null&&n!=="")db.xo[k]=n});
+  save();xeInputs()}
 function renderExamENS(){
   if(ensSt)$("#lead").textContent=ensSt;
   const X=db.xref||[],L=$("#list");L.classList.add("plain");$("#tools").innerHTML="";
@@ -1040,15 +1070,16 @@ function renderExamENS(){
   const x=X.find(y=>y.id===xe.id),M=x.mats||[],cs=x.cands||[];if(!M.some(m=>m.n===xe.m))xe.m=M.length===1?M[0].n:"";
   const sel=(id,opts,val,ph)=>`<select id="${id}"><option value="">${ph}</option>${opts.map(o=>`<option value="${esc(o[0])}" ${o[0]===val?"selected":""}>${esc(o[1])}</option>`).join("")}</select>`;
   $("#tools").innerHTML=`<div class="ntools">${X.length>1?sel("xe_x",X.map(y=>[String(y.id),y.type+" blanc — "+y.session]),String(xe.id),"Examen…"):""}${sel("xe_m",M.map(m=>[m.n,m.n]),xe.m,"Matière…")}</div>`;
-  if($("#xe_x"))$("#xe_x").onchange=e=>{xe.id=+e.target.value||null;xe.m="";renderExamENS()};
-  $("#xe_m").onchange=e=>{xe.m=e.target.value;renderExamENS();scrollTo(0,0)};
+  if($("#xe_x"))$("#xe_x").onchange=async e=>{const v=+e.target.value||null;if(xe.m)await xeCheck(x,cs,xe.m);xe.id=v;xe.m="";renderExamENS()};
+  $("#xe_m").onchange=async e=>{const v=e.target.value;if(xe.m)await xeCheck(x,cs,xe.m);xe.m=v;renderExamENS();scrollTo(0,0)};
   if(!xe.m){L.innerHTML='<li class="hint">'+esc(x.type)+' blanc — session du '+esc(x.session)+'. Choisissez votre matière : la liste des '+cs.length+' candidats apparaît, numérotée dans l’ordre alphabétique.</li>';return}
   L.innerHTML=`<li class="hint">${esc(x.type)} blanc — session du ${esc(x.session)} · ${esc(xe.m)} · ${cs.length} candidats. Entrez la note sur 20 de chaque candidat.</li>`+cs.map(c=>`<li style="display:flex;align-items:center;gap:10px;padding:8px 14px"><span class="num" style="min-width:34px">${c.n}</span><span class="txt" style="flex:1"><div class="t">${esc((c.nom||"").toUpperCase()+" "+(c.prenom||""))}</div><div class="s">${esc(c.etab||"")}</div></span><input class="ni" inputmode="decimal" data-k="${esc(c.k)}" value="${esc((db.xn||{})[xnKey(x.id,c.k,xe.m)]??"")}" aria-label="Note de ${esc(c.nom||"")}" style="width:72px"></li>`).join("")+`<li style="padding:12px 14px"><button type="button" class="btnline" id="xe_q" style="width:100%;background:var(--accent);color:var(--on-accent)">Terminer et quitter</button></li>`;
+  xePre(x,cs,xe.m);
   const xeSt=()=>{let n=0;cs.forEach(c=>{if(String((db.xn||{})[xnKey(x.id,c.k,xe.m)]??"")!=="")n++});return{n,t:cs.length,s:n===0?0:(n===cs.length?2:1)}};
   ensQPaint($("#xe_q"),xeSt());
   $("#xe_q").onclick=async()=>{const bad=[...L.querySelectorAll("input.ni")].find(i=>!noteValide(i.value));
     if(bad){$("#lead").textContent=NOTE_MSG(bad.value)+" Corrigez-la avant de quitter.";bad.focus();return}
-    ensFinish(xeSt(),$("#xe_q"),"candidat")};
+    $("#xe_q").disabled=true;await xeCheck(x,cs,xe.m);$("#xe_q").disabled=false;ensQPaint($("#xe_q"),xeSt());ensFinish(xeSt(),$("#xe_q"),"candidat")};
   L.oninput=e=>{const i=e.target;if(!i.classList||!i.classList.contains("ni")||i.dataset.k===undefined)return;const v=i.value.trim().replace(",","."),ok=noteValide(v);i.style.outline=ok?"":"2px solid var(--accent)";i.style.borderColor=ok?"":"var(--accent)";db.xn=db.xn||{};const key=xnKey(x.id,i.dataset.k,xe.m);
     if(!ok){delete db.xn[key];save();ensQPaint($("#xe_q"),xeSt());$("#lead").textContent=NOTE_MSG(i.value)+" Cette note ne sera pas envoyée tant qu’elle n’est pas corrigée.";return}
     if(!L.querySelector("input.ni[style*='outline: 2px']"))$("#lead").textContent=ensSt||"";
@@ -1730,6 +1761,11 @@ function startSyncRetry(){
   window.addEventListener("offline",()=>netBar());
   document.addEventListener("visibilitychange",()=>{if(!document.hidden){syncNow();dsRun()}});
   setInterval(()=>{syncNow();if(!document.hidden)dsRun()},30000);netBar();syncNow();setTimeout(()=>{dsRun();dsAskKd()},2500)}
+function xrepShow(L0){
+  if(document.querySelector("#vlock,#lock,body.locked")){setTimeout(()=>xrepShow(L0),3000);return}
+  const d=document.createElement("dialog");d.style.cssText="max-width:360px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:18px";
+  d.innerHTML='<p style="margin:0 0 8px"><b>Notes d’examen remplacées</b></p><p style="margin:0 0 12px;white-space:pre-line;font-size:14px">'+esc("Un enseignant a remplacé des notes déjà reçues :\n"+L0.slice(0,15).map(r=>"• "+r.nom+" ("+r.m+") : "+r.o+" → "+r.n).join("\n")+(L0.length>15?"\n… et "+(L0.length-15)+" autre(s)":""))+'</p><button type="button" class="btnline" style="background:var(--accent);color:var(--on-accent);width:100%">OK</button>';
+  document.body.appendChild(d);d.querySelector("button").onclick=()=>{d.close();d.remove()};d.showModal()}
 async function pullNotes(){
   /* d’abord réunir le travail des appareils de l’administration : les numéros des élèves doivent être les mêmes partout */
   if(dsOn()){try{await dsRun("force")}catch(e){}}
@@ -1737,13 +1773,14 @@ async function pullNotes(){
   /* après un effacement : les notes déjà présentes sur le serveur sont marquées « vues » et ne reviennent pas */
   if(db.purgeNotes){Object.keys(d).forEach(k=>{const x=d[k];if(x&&x.p!=="EXB")db.seen[k]=JSON.stringify([x.i1,x.i2,x.dv,x.cp])});delete db.purgeNotes;save()}
   Object.keys(d).forEach(k=>{const x=d[k];if(!x||x.e==null)return;const sig=JSON.stringify([x.i1,x.i2,x.dv,x.cp]);if(db.seen[k]===sig)return;
-    if(x.p==="EXB"){const mm=/^xb(\d+)-(.+)$/.exec(String(x.e)),ex=mm&&db.exams.find(y=>y.id===+mm[1]);if(ex&&ex.open===true&&xMats(ex).some(a=>a.n===x.m)&&xCands(ex).some(c=>c.k===mm[2])){if(x.cp!==undefined&&x.cp!==""){if(noteValide(x.cp)){const N=ex.notes[mm[2]]=ex.notes[mm[2]]||{};N[x.m]=String(x.cp).trim().replace(",",".");db.seen[k]=sig;n++}else badv++}else db.seen[k]=sig}return}
+    if(x.p==="EXB"){const mm=/^xb(\d+)-(.+)$/.exec(String(x.e)),ex=mm&&db.exams.find(y=>y.id===+mm[1]);if(ex&&ex.open===true&&xMats(ex).some(a=>a.n===x.m)&&xCands(ex).some(c=>c.k===mm[2])){if(x.cp!==undefined&&x.cp!==""){if(noteValide(x.cp)){const N=ex.notes[mm[2]]=ex.notes[mm[2]]||{},nv=String(x.cp).trim().replace(",","."),ov=N[x.m],tk=ex.id+"|"+mm[2]+"|"+x.m;db.xnT=db.xnT||{};if(ov!=null&&ov!==""&&String(ov)!==nv&&Date.now()-(db.xnT[tk]||0)>12e4){const cc=xCands(ex).find(c=>c.k===mm[2]);(window.__xrep=window.__xrep||[]).push({ex:ex.type+" "+ex.session,m:x.m,nom:cc?((cc.nom||"").toUpperCase()+" "+(cc.prenom||"")).trim():mm[2],o:ov,n:nv})}N[x.m]=nv;db.xnT[tk]=Date.now();db.seen[k]=sig;n++}else badv++}else db.seen[k]=sig}return}
     if(!db.eleves.some(y=>y.id===x.e))return;let r=getN(x.e,x.m,x.p);if(!r){r={e:x.e,m:x.m,p:x.p,i1:"",i2:"",dv:"",cp:""};db.notes.push(r)}
     let avant=[];try{avant=JSON.parse(db.seen[k]||"[]")}catch(e){}
     ["i1","i2","dv","cp"].forEach((f,i)=>{if(x[f]===undefined||x[f]==="")return;if(!noteValide(x[f])){badv++;return}const a=String(r[f]??""),v=String(x[f]),p=String(avant[i]??"");
       if(v===p&&db.seen[k])return;
       if(a===""||a===p||Number(a.replace(",","."))===Number(v.replace(",",".")))r[f]=x[f];
       else{db.conflits=db.conflits||[];if(!db.conflits.some(c=>c.e===x.e&&c.m===x.m&&c.p===x.p&&c.f===f&&c.autre===v))db.conflits.push({e:x.e,m:x.m,p:x.p,f,garde:a,autre:v})}});db.seen[k]=sig;n++});
+  if(window.__xrep&&window.__xrep.length){const L0=window.__xrep;window.__xrep=[];setTimeout(()=>xrepShow(L0),600)}
   if(n){save();if((db.conflits||[]).length)setTimeout(mgVoirConflits,400);if(!(tab==="notes"&&nst.d)&&!(tab==="examen"&&document.activeElement&&document.activeElement.classList&&document.activeElement.classList.contains("ni"))&&!(tab==="examen"&&document.getElementById("xlk")&&document.getElementById("xlk").style.display===""))render();setTimeout(()=>{const l=$("#lead");if(l)l.textContent=n+" note(s) reçue(s) des enseignants."},0)}
   if(notesBad||badv)setTimeout(()=>{const l=$("#lead");if(l)l.textContent=(notesBad?notesBad+" note(s) ignorée(s) : non chiffrées ou non conformes. ":"")+(badv?badv+" valeur(s) hors de 0 à 20 reçue(s) des enseignants : ignorée(s). Demandez à l’enseignant de corriger et de renvoyer.":"")},0);
   try{await notesCleanup()}catch(e){}
@@ -1852,7 +1889,7 @@ function printCodes(){ensureCodes();save();const w=window.open("","_blank");if(!
 async function syncRef(){if(ensureCodes())save();const cds=await Promise.all(db.profs.map(q=>shaHex(q.id+"|"+q.code)));return syPut("ref",{etab:{nom:db.etab.nom},classes:db.classes.map(c=>({id:c.id,classe:c.classe,niveau:c.niveau,cycle:c.cycle})),matieres:db.matieres.map(x=>({id:x.id,matiere:x.matiere,niveau:x.niveau,coef:x.coef,vol:x.vol})),eleves:db.eleves.map(e=>({id:e.id,nom:e.nom,prenom:e.prenom,sexe:e.sexe,classe:e.classe})),profs:db.profs.map((q,i)=>({id:q.id,nom:q.nom,fam:q.fam,pre:q.pre,ens:q.ens||[],titulaire:q.titulaire||"",cd:cds[i]})),exams:refExams(),t:Date.now()})}
 function autoRef(){markDirty();clearTimeout(refT);refT=setTimeout(flushRef,1500)}
 const ensMsg=t=>{ensSt=t;const l=$("#lead");if(l)l.textContent=t};
-function ensPush(){if(ensExpired)return;markDirty();clearTimeout(ensT);ensT=setTimeout(async()=>{const d0=dirty,mp={};db.notes.forEach(n=>{mp[[n.e,n.m,n.p].map(x=>encodeURIComponent(x).replace(/\./g,"%2E")).join("~")]={e:n.e,m:n.m,p:n.p,i1:n.i1,i2:n.i2,dv:n.dv,cp:n.cp}});Object.keys(db.xn||{}).forEach(kk=>{try{const a=JSON.parse(kk),v=db.xn[kk];if(!Array.isArray(a)||v===""||v==null)return;const q={e:"xb"+a[0]+"-"+a[1],m:String(a[2]),p:"EXB"};mp[noteKeyOf(q)]={e:q.e,m:q.m,p:q.p,i1:"",i2:"",dv:"",cp:String(v)}}catch(e){}});try{
+function ensPush(){if(ensExpired)return;markDirty();clearTimeout(ensT);ensT=setTimeout(async()=>{if(window.__xLoad){setTimeout(ensPush,600);return}const d0=dirty,mp={};db.notes.forEach(n=>{mp[[n.e,n.m,n.p].map(x=>encodeURIComponent(x).replace(/\./g,"%2E")).join("~")]={e:n.e,m:n.m,p:n.p,i1:n.i1,i2:n.i2,dv:n.dv,cp:n.cp}});Object.keys(db.xn||{}).forEach(kk=>{try{const a=JSON.parse(kk),oo=(db.xo||{})[kk];let v=db.xn[kk];if(oo!=null&&oo!==""&&v!=null&&v!==""&&String(v)!==String(oo))v=oo;if(!Array.isArray(a)||v===""||v==null)return;const q={e:"xb"+a[0]+"-"+a[1],m:String(a[2]),p:"EXB"};mp[noteKeyOf(q)]={e:q.e,m:q.m,p:q.p,i1:"",i2:"",dv:"",cp:String(v)}}catch(e){}});try{
       if(!(await ensLinkIsCurrent())){ensExpired=true;clearTimeout(ensT);ensMsg("Lien expiré ou remplacé : la période de saisie est terminée, ou l’administration a généré un nouveau lien. Vos notes ne seront pas envoyées. Demandez le lien actuel.");return}
       await syPatch("notes",mp);ensFail=false;markClean(d0);ensMsg("Notes envoyées à l’administration.")
     }catch(e){ensFail=true;netBar();ensMsg("Impossible de vérifier le lien ou d’envoyer les notes. Vérifiez la connexion ; aucune note n’a été envoyée.")}},500)}
@@ -1881,7 +1918,7 @@ function renderSync(L){
     if(!ok){sel();m("Copie automatique impossible ici. Le lien est sélectionné : appuyez longuement dessus, puis choisissez Copier.")}
   };
 }
-function confirmUI(msg,ok){return new Promise(res=>{const d=document.createElement("dialog");d.style.cssText="max-width:340px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:18px";d.innerHTML=`<p style="margin:0 0 14px">${esc(msg)}</p><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btnline" id="cu_n">Annuler</button><button type="button" class="btnline" id="cu_y" style="background:var(--accent);color:var(--on-accent)">${esc(ok||"Confirmer")}</button></div>`;document.body.appendChild(d);const f=v=>{d.close();d.remove();res(v)};d.querySelector("#cu_n").onclick=()=>f(false);d.querySelector("#cu_y").onclick=()=>f(true);d.oncancel=()=>f(false);d.showModal()})}
+function confirmUI(msg,ok){return new Promise(res=>{const d=document.createElement("dialog");d.style.cssText="max-width:340px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:18px";d.innerHTML=`<p style="margin:0 0 14px;white-space:pre-line">${esc(msg)}</p><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btnline" id="cu_n">Annuler</button><button type="button" class="btnline" id="cu_y" style="background:var(--accent);color:var(--on-accent)">${esc(ok||"Confirmer")}</button></div>`;document.body.appendChild(d);const f=v=>{d.close();d.remove();res(v)};d.querySelector("#cu_n").onclick=()=>f(false);d.querySelector("#cu_y").onclick=()=>f(true);d.oncancel=()=>f(false);d.showModal()})}
 function renderBackup(L){
   L.insertAdjacentHTML("beforeend",`<li class="bul" style="padding:14px 16px;margin-top:10px"><b>Sauvegarde des données</b><div class="s">Pour changer d’appareil ou d’adresse, exportez puis importez le fichier.</div><div style="display:grid;gap:8px;margin-top:8px"><button type="button" class="btnline" id="bk_x">Exporter une sauvegarde</button><label class="s">Importer une sauvegarde</label><input type="file" id="bk_f" accept=".json,application/json"></div><div class="s" id="bk_m" role="status" style="padding-top:6px"></div></li>`);
   $("#bk_x").onclick=async()=>{const backup=Object.assign({},db);delete backup.sync;const blob=new Blob([JSON.stringify(backup)],{type:"application/json"}),name="scolanova-sauvegarde-"+new Date().toISOString().slice(0,10)+".json";let dl=null;try{dl=window.claude&&await window.claude.use("downloads")}catch(e){}
@@ -2007,17 +2044,17 @@ function bulSpec(B,C,p,E,ann,dc,d){
   hl(4,10,11);hl(9,10,11);for(let i=5;i<=8;i++)hl(i,10,11);vl(10,4,8);vl(11,4,8);vl(12,4,8);
   // titre, élève
   cell(10,3,"BULLETIN DU "+pname(p).toUpperCase(),{cs:8,s:14});hl(10,3,10,"m");vl(3,10,10,"m");vl(11,10,10,"m");hl(11,3,10,"d");
-  cell(12,1,"Nom et prénom :",{cs:2,s:9,h:"l"});cell(12,3,e.nom.toUpperCase()+" "+e.prenom,{cs:8,s:11,u:1});cell(12,11,"N° d’ordre",{s:9});cell(12,12,B.no,{s:9,h:"l"});box(12,11,12,12);
+  cell(12,1,"Nom et prénom de l’élève :",{cs:4,s:9,h:"l"});cell(12,5,e.nom.toUpperCase()+" "+e.prenom,{cs:6,s:11,u:1});cell(12,11,"N° d’ordre",{s:9});cell(12,12,B.no,{s:9,h:"l"});box(12,11,12,12);
   // en-tête tableau
   [[1,1,"MATIERES",8],[2,3,"Diverses notes de classes notées sur 20",9],[5,1,"Moy. Classe sur 20",9],[6,1,"Note Comp sur 20",9],[7,1,"Coef",9],[8,1,"Moy. Définitive sur 20",8],[9,1,"Rang",8],[10,1,"Appréciat",9],[11,1,"Professeur",8],[12,1,"Signature",9]].forEach(a=>{cell(14,a[0],a[2],{rs:3,cs:a[1]===3?3:1,s:a[3],w:a[0]===1||a[0]===9||a[0]===7||a[0]===12||a[0]===10?0:1});box(14,a[0],16,a[0]+(a[1]===3?2:0))});
   // corps
-  body.forEach((o,k)=>{const r=17+k;vl(2,r,r);vl(3,r,r);vl(4,r,r);vl(5,r,r);vl(6,r,r);vl(7,r,r);vl(8,r,r);vl(9,r,r);vl(10,r,r);vl(11,r,r);vl(12,r,r);vl(1,r,r);vl(13,r,r);
+  body.forEach((o,k)=>{const r=17+k;if(o)for(let c=2;c<=12;c++)vl(c,r,r);vl(1,r,r);vl(13,r,r);
     if(o){hl(r,1,12);hl(r+1,1,12);const c=o.c;cell(r,1,c[0],{h:"l"});[1,2,3,4,5,6,7,8,9].forEach(j=>cell(r,j+1,c[j],{s:9}));cell(r,11,c[10],{h:"l"})}});
   // totaux
   cell(t,1,"Totaux",{h:"l"});cell(t,7,M.tot[4]);cell(t,8,M.tot[5]);for(let c=1;c<=12;c++)vl(c,t,t);vl(13,t,t);hl(t,1,12);hl(t+1,1,12);box(14,1,t,12,"m");
   // moyennes périodes
   const T=B.trims.map(x=>({l:"Moy. "+x.l.replace(/trimestre/i,"Trimestre").replace(/semestre/i,"Semestre"),v:x.v,rk:x.rk})),AN=PERS(C).indexOf(p)===PERS(C).length-1?(ann.get(M.r.id)||{}):{};
-  T.concat([{l:"Moy annuelle",v:AN.v,rk:AN.rk,a:1}]).forEach((x,i)=>{const r=t+2+(x.a?T.length:i);cell(r,1,x.l,{cs:2,s:x.a?9:8,h:"l"});cell(r,3,x.v==null?",,,":fmScore(x.v),{s:10,h:"r"});cell(r,4,"Rang",{s:9,h:"l"});cell(r,5,x.rk||",,,",{s:10,h:"l"})});
+  T.concat([{l:"Moy annuelle",v:AN.v,rk:AN.rk,a:1}]).forEach((x,i)=>{const r=t+2+(x.a?T.length:i);cell(r,1,x.l,{cs:3,s:8.6,h:"l"});cell(r,4,x.v==null?",,,":fmScore(x.v),{s:8.6,h:"r"});cell(r,5,"Rang "+(x.rk||",,,"),{s:8.6,h:"r"})});
   box(t+2,1,t+5,5,"m");
   cell(t+2,6,"Performances de l’élève",{cs:5,s:10,i:1});["Lettres","Sciences","Autres"].forEach((n,i)=>{cell(t+3+i,6,n,{cs:2,h:"l"});cell(t+3+i,8,B.perf[i]==null?"":fmScore(B.perf[i]),{});cell(t+3+i,9,ap(B.perf[i]),{cs:2,s:10,h:"l"})});box(t+2,6,t+5,10,"m");
   cell(t+2,11,"Mention du conseil de professeurs",{rs:2,cs:2,s:9,w:1});B.ml.forEach((m,i)=>cell(t+4+i,11,m,{cs:2,s:10,i:1}));box(t+2,11,t+6,12,"m");
