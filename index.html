@@ -1343,17 +1343,82 @@ function statRows(S){
   const SX=["Masculin","Féminin"],two=(l,f)=>({l,v:S.cols.flatMap(c=>SX.map(sx=>f(c.g[sx])))}),one=(l,f)=>({l,s:1,v:S.cols.map(f)});
   return[two("Effectif",x=>x.eff),two("Composants",x=>x.comp),two("Absents",x=>x.abs),...S.B.map((b,i)=>two(b[2],x=>x.b[i])),one("Forte note",c=>c.mx==null?"":c.mx),one("Faible note",c=>c.mn==null?"":c.mn),one("Moyenne note",c=>fm(c.av))];
 }
+
+function statTableHTML(S){const R=statRows(S);return`<div class="stwrap"><table class="st"><thead><tr><th class="corner" rowspan="2">Matière</th>${S.cols.map((c,i)=>`<th colspan="2" class="k${i%6} gs">${esc(c.m)}</th>`).join("")}</tr><tr>${S.cols.map((c,i)=>`<th class="k${i%6} gs">G</th><th class="k${i%6}">F</th>`).join("")}</tr></thead><tbody>${R.map(r=>`<tr><td class="l">${esc(r.l)}</td>${r.v.map((x,j)=>`<td class="k${(r.s?j:j>>1)%6}${r.s||j%2===0?" gs":""}"${r.s?' colspan="2"':""}>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`}
+/* Agrégation de plusieurs classes (niveau ou établissement) : somme des effectifs par matière (même nom), forte/faible note, moyenne pondérée */
+function statAgg(Ls){
+  const SX=["Masculin","Féminin"],map=new Map(),B=Ls[0].B,T=Ls[0].thr;
+  Ls.forEach(S=>S.cols.forEach(c=>{let a=map.get(c.m);if(!a){a={m:c.m,g:{},mx:null,mn:null,sum:0,n:0};SX.forEach(sx=>a.g[sx]={eff:0,comp:0,abs:0,b:B.map(()=>0)});map.set(c.m,a)}
+    SX.forEach(sx=>{const x=c.g[sx],y=a.g[sx];y.eff+=x.eff;y.comp+=x.comp;y.abs+=x.abs;x.b.forEach((v,i)=>y.b[i]+=v)});
+    const n=c.g.Masculin.comp+c.g["Féminin"].comp;if(c.mx!=null&&(a.mx==null||c.mx>a.mx))a.mx=c.mx;if(c.mn!=null&&(a.mn==null||c.mn<a.mn))a.mn=c.mn;if(c.av!=null){a.sum+=c.av*n;a.n+=n}}));
+  const cols=[...map.values()].map(a=>({m:a.m,g:a.g,mx:a.mx,mn:a.mn,av:a.n?a.sum/a.n:null}));
+  /* composition : seuil 10 pour tous ; période : on ramène le seuil de chaque classe à celui de la première */
+  return{B,cols,thr:T,cmp:Ls.flatMap(S=>S.cmp.map(r=>({e:r.e,ref:r.ref}))),per:Ls.flatMap(S=>S.per.map(r=>({e:r.e,ref:r.ref-S.thr+T})))};
+}
+const statPers=sel=>{const cs=statClasses(sel),o=[];cs.forEach(c=>PERS(c).forEach(x=>{if(!o.includes(x))o.push(x)}));return o};
+const statMulti=sel=>sel==="*"||/^N:/.test(sel||"");
+function statClasses(sel){
+  if(sel==="*")return db.classes.slice();
+  if(/^N:/.test(sel))return db.classes.filter(c=>c.niveau===sel.slice(2));
+  const C=db.classes.find(c=>c.classe===sel);return C?[C]:[];
+}
+function statBlocks(sel,p){
+  const out=[];
+  const forLevel=(n,detail)=>{
+    const cs=db.classes.filter(c=>c.niveau===n&&PERS(c).includes(p)).sort((a,b)=>a.classe.localeCompare(b.classe,"fr",{numeric:true}));
+    const Ss=cs.map(c=>({c,S:statData(c,p)})).filter(x=>x.S.els.length);if(!Ss.length)return null;
+    if(detail)Ss.forEach(x=>out.push({title:"Classe "+x.c.classe,S:x.S,reus:Ss.length===1}));
+    const A=statAgg(Ss.map(x=>x.S));
+    if(!detail||Ss.length>1)out.push({title:"Total niveau "+n+" ("+Ss.length+" classe"+(Ss.length>1?"s":"")+" — "+Ss.reduce((t,x)=>t+x.S.els.length,0)+" élèves)",S:A,reus:true});
+    return A;
+  };
+  if(/^N:/.test(sel))forLevel(sel.slice(2),true);
+  else if(sel==="*"){const As=[];NIV.forEach(n=>{const A=forLevel(n,false);if(A)As.push(A)});if(As.length>1)out.push({title:"Ensemble de l’établissement (tous niveaux)",S:statAgg(As),reus:true})}
+  return out;
+}
+const statBlockHTML=b=>`<div class="s" style="padding:14px 0 6px;font-size:15px"><b>${esc(b.title)}</b></div>${statTableHTML(b.S)}${b.reus?reusT("Réussite et échec — composition seule (compos × coefficients, seuil 10)",b.S.cmp,10)+reusT("Réussite et échec — moyenne de la période (seuil "+fm(b.S.thr)+")",b.S.per,b.S.thr):""}`;
+function statPDFMulti(sel,p){
+  if(window.licTrial&&window.licTrial())return null;
+  const J=window.jspdf&&window.jspdf.jsPDF;if(!J||!window.snPdfOK())return null;
+  const bl=statBlocks(sel,p);if(!bl.length)return null;
+  const E=db.etab,doc=new J({unit:"mm",format:"a4",orientation:"l"}),W=doc.internal.pageSize.getWidth();
+  const st={font:"times",fontStyle:"bold",fontSize:7.5,cellPadding:1,lineColor:0,lineWidth:.2,textColor:0,halign:"center",fillColor:255};
+  const PAL=[[[31,78,160],[234,241,253],[219,231,251]],[[46,125,50],[232,245,233],[210,235,213]],[[178,106,0],[255,244,224],[253,227,184]],[[106,63,160],[241,234,250],[225,211,244]],[[176,48,79],[253,235,239],[248,210,219]],[[0,121,107],[224,244,241],[197,234,228]]];
+  bl.forEach((b,i)=>{
+    if(i)doc.addPage();
+    doc.setFont("times","bold").setFontSize(10).text([E.nom||"","Année scolaire "+anneeSco()],W/2,12,{align:"center"});
+    doc.setFontSize(11).text("Statistiques de la composition du "+p+" — "+b.title,W/2,24,{align:"center"});
+    const S=b.S,R=statRows(S);
+    doc.autoTable({headStyles:{fillColor:[31,78,160],textColor:255},alternateRowStyles:{fillColor:[219,231,251]},startY:29,theme:"grid",styles:{...st,fontSize:7},margin:{left:8,right:8},columnStyles:{0:{halign:"left",cellWidth:26}},didParseCell:d=>{const ci=d.column.index;if(ci<1)return;const P=PAL[Math.floor((ci-1)/2)%6];if(d.section==="head"){d.cell.styles.fillColor=P[0];d.cell.styles.textColor=255}else if(d.section==="body"){d.cell.styles.fillColor=d.row.index%2?P[2]:P[1]}},
+      head:[["Matière",...S.cols.map(c=>({content:c.m,colSpan:2}))],["",...S.cols.flatMap(()=>["Garçon","Fille"])]],
+      body:R.map(r=>[r.l,...r.v.map(x=>r.s?{content:String(x),colSpan:2}:String(x))])});
+    if(b.reus){const rt=(t,l,th)=>{const y=doc.lastAutoTable.finalY+9;doc.setFont("times","bold").setFontSize(9).text(t,8,y-2);doc.autoTable({headStyles:{fillColor:[31,78,160],textColor:255},alternateRowStyles:{fillColor:[219,231,251]},startY:y,theme:"grid",styles:{...st,fontSize:8},margin:{left:8,right:8},tableWidth:170,columnStyles:{0:{halign:"left",cellWidth:44}},head:[["",{content:"RÉUSSITE",colSpan:3},{content:"ÉCHEC",colSpan:3}],["","Fille","Garçon","Total","Fille","Garçon","Total"]],body:reusRows(l,th).map(r=>r.map(String))})};
+      rt("Réussite et échec — composition seule (seuil 10)",S.cmp,10);rt("Réussite et échec — moyenne de la période (seuil "+fm(S.thr)+")",S.per,S.thr)}
+  });
+  return doc;
+}
 function renderStats(){
   if(window.licTrial&&window.licTrial()){
     const L=$("#list");L.classList.add("plain");$("#tools").innerHTML="";
     L.innerHTML='<li class="bul" style="padding:16px"><b>Statistiques indisponibles avec le compte gratuit</b><div class="s" style="padding-top:8px">Contactez le développeur ScolaNova pour obtenir votre code de confirmation.</div></li>';return;
   }
-  const C=db.classes.find(c=>c.classe===sst.c),L=$("#list"),E=db.etab;L.classList.add("plain");
-  const sel=(id,opts,val,ph)=>`<select id="${id}"><option value="">${ph}</option>${opts.map(o=>`<option ${o===val?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
-  const ps=C?PERS(C):[];if(!ps.includes(sst.p))sst.p="";
-  $("#tools").innerHTML=`<div class="ntools">${sel("sc",cls(),sst.c,"Classe…")}${sel("sp",ps,sst.p,"Période…")}</div>`;
-  $("#sc").onchange=e=>{sst.c=e.target.value;render()};$("#sp").onchange=e=>{sst.p=e.target.value;render()};
-  if(!C||!sst.p){L.innerHTML=`<li class="hint" style="padding-left:16px">Choisissez la classe et la période.</li>`;return}
+  const L=$("#list"),E=db.etab;L.classList.add("plain");
+  const multi=statMulti(sst.c),C=multi?null:db.classes.find(c=>c.classe===sst.c);
+  const lv=NIV.filter(n=>db.classes.some(c=>c.niveau===n));
+  const sc=`<select id="sc"><option value="">Niveau ou classe…</option>${lv.length?`<optgroup label="Par niveau">${lv.length>1?`<option value="*"${sst.c==="*"?" selected":""}>Tous les niveaux</option>`:""}${lv.map(n=>`<option value="N:${esc(n)}"${sst.c==="N:"+n?" selected":""}>Niveau ${esc(n)} (toutes les classes)</option>`).join("")}</optgroup>`:""}<optgroup label="Une classe">${cls().map(o=>`<option value="${esc(o)}"${o===sst.c?" selected":""}>${esc(o)}</option>`).join("")}</optgroup></select>`;
+  const ps=multi?statPers(sst.c):C?PERS(C):[];if(!ps.includes(sst.p))sst.p="";
+  $("#tools").innerHTML=`<div class="ntools">${sc}<select id="sp"><option value="">Période…</option>${ps.map(o=>`<option ${o===sst.p?"selected":""}>${esc(o)}</option>`).join("")}</select></div>`;
+  $("#sc").onchange=e=>{sst.c=e.target.value;if(statMulti(sst.c))sst.v="s";render()};$("#sp").onchange=e=>{sst.p=e.target.value;render()};
+  if(multi){
+    if(!sst.p){L.innerHTML=`<li class="hint" style="padding-left:16px">Choisissez la période.</li>`;return}
+    const bl=statBlocks(sst.c,sst.p);
+    if(!bl.length){L.innerHTML=`<li class="hint" style="padding-left:16px">Aucun élève dans ce niveau.</li>`;return}
+    L.innerHTML=`<li class="bul stz" style="padding:12px 14px">${bl.map(statBlockHTML).join("")}<div class="s" style="padding-top:6px">G = garçons, F = filles. Chaque matière a sa couleur. ${sst.c==="*"?"Chaque niveau est le total de ses classes ; le dernier tableau est le total de l’établissement.":"Une table par classe, puis le total du niveau."}</div><div class="nav2" style="padding:10px 0 0"><button class="btnline" id="spdf">PDF</button><button class="btnline" id="sfm">Fermer</button></div><div class="s" id="smsg" role="status" style="padding-top:6px"></div></li>`;
+    L.querySelectorAll(".stwrap").forEach(w=>{const r1=w.querySelector("thead tr");if(r1)w.style.setProperty("--h1",r1.offsetHeight+"px")});
+    $("#sfm").onclick=()=>{tab="accueil";render();scrollTo(0,0)};$("#spdf").onclick=()=>saveDoc(statPDFMulti(sst.c,sst.p),"Stats-"+(sst.c==="*"?"etablissement":"niveau-"+sst.c.slice(2))+"-"+sst.p+".pdf",t=>{$("#smsg").textContent=t});
+    return;
+  }
+  if(!C||!sst.p){L.innerHTML=`<li class="hint" style="padding-left:16px">Choisissez le niveau ou la classe, puis la période.</li>`;return}
   const S=statData(C,sst.p);
   if(!S.els.length){L.innerHTML=`<li class="hint" style="padding-left:16px">Aucun élève dans cette classe.</li>`;return}
   const on="background:var(--accent);color:var(--on-accent)",chip=(k,t)=>`<button class="btnline" data-v="${k}" style="flex:1 1 40%;${sst.v===k?on:""}">${t}</button>`;
@@ -1462,7 +1527,7 @@ const syncPending=()=>{try{return !!localStorage.getItem(PEND)}catch(e){return f
 function markDirty(){dirty++;try{localStorage.setItem(PEND,String(Date.now()))}catch(e){}netBar()}
 function markClean(d0){if(d0!==dirty)return;const was=syncPending();try{localStorage.removeItem(PEND)}catch(e){}netBar(was?"ok":"")}
 function netBar(flash,ftxt){
-  let b=document.getElementById("net_bar");const off=navigator.onLine===false,pend=syncPending()||dsPending();let txt="",bg="",fg="#1f2a44";
+  let b=document.getElementById("net_bar");const off=navigator.onLine===false,pend=ENS?syncPending():(adminSync()&&(syncPending()||dsPending()));let txt="",bg="",fg="#1f2a44";
   if(ENS){
     if(flash==="ok"){txt=ftxt||"✅ Notes envoyées à l’administration.";bg="#e6f4ea";ensBack=false;clearTimeout(nbT);nbT=setTimeout(()=>netBar(),3500)}
     else if(off||ensFail){txt=off?"📴 Hors connexion : vos notes ne sont PAS envoyées. Elles restent sur votre téléphone et ne seront pas prises en compte (moyennes, bulletins) tant qu’elles ne sont pas envoyées. Elles partiront dès le retour de la connexion.":"⚠️ Vos notes n’ont pas pu être envoyées à l’administration. Elles restent sur votre téléphone et ne seront pas prises en compte tant qu’elles ne sont pas envoyées. Nouvelle tentative automatique…";bg="#fde0e0";fg="#7a1212"}
@@ -1476,7 +1541,7 @@ function netBar(flash,ftxt){
   b.style.cssText="position:sticky;top:0;z-index:20;padding:8px 14px;font:13px/1.35 system-ui,sans-serif;color:"+fg+";border-bottom:1px solid rgba(0,0,0,.12);background:"+bg+(ENS&&(off||ensFail)?";font-weight:600":"");b.textContent=txt}
 const adminSync=()=>!ENS&&db&&db.sync&&db.sync.key&&DB_URL&&window.licOK&&window.licOK()&&window.licKt&&!!window.licKt();
 async function flushRef(){
-  if(!adminSync())return;if(navigator.onLine===false){netBar();return}
+  if(!adminSync()){try{localStorage.removeItem(PEND)}catch(e){}netBar();return}if(navigator.onLine===false){netBar();return}
   const d0=dirty;try{if(dsOn()&&!await dsRun())return;await syncRef();markClean(d0)}catch(e){netBar()}}
 function syncNow(){
   if(navigator.onLine===false||!syncPending())return;
