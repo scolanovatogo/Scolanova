@@ -667,14 +667,28 @@ async function voxRun(acts){
     voxPaint()}
   voxPaint()}
 function voxHandle(t){vox.heard=String(t||"").trim();voxPaint();vox.q=vox.q.then(()=>voxRun(voxParse(t))).catch(()=>{})}
+const voxAct=a=>JSON.stringify(a);
+const voxPre=(x,y)=>{let k=0;while(k<x.length&&k<y.length&&voxAct(x[k])===voxAct(y[k]))k++;return k};
+/* Traitement d’un événement de reconnaissance : chaque résultat est suivi séparément ; on n’applique que les actions nouvelles et stables (pas de doublons, même quand le navigateur répète le texte précédent) */
+function voxEvent(R,from){
+  for(let k=Math.max(0,from||0);k<R.length;k++){
+    const txt=R[k][0].transcript,fin=!!R[k].isFinal,acts=voxParse(txt);
+    let tr=vox.tr[k];
+    if(!tr){tr=vox.tr[k]={ap:0,acts:[]};const pv=vox.tr[k-1];if(pv&&pv.acts.length&&acts.length>pv.acts.length&&voxPre(acts,pv.acts)===pv.acts.length)tr.ap=pv.acts.length}
+    const upTo=fin?acts.length:Math.min(voxPre(acts,tr.acts),acts.length);
+    if(upTo>tr.ap){const todo=acts.slice(tr.ap,upTo);tr.ap=upTo;vox.q=vox.q.then(()=>voxRun(todo)).catch(()=>{})}
+    tr.acts=acts;
+    if(k===R.length-1){vox.heard=String(txt||"").trim();voxPaint()}}}
+function voxListen(){
+  const r=new VOXSR();r.lang="fr-FR";r.continuous=true;r.interimResults=true;r.maxAlternatives=1;vox.tr={};vox.t0=Date.now();
+  r.onresult=ev=>{try{voxEvent(ev.results,ev.resultIndex)}catch(e){}};
+  r.onerror=ev=>{const c=ev&&ev.error;if(c==="not-allowed"||c==="service-not-allowed"){vox.on=false;voxSay("Le micro est refusé. Autorisez le micro pour ce site dans le navigateur.")}else if(c==="network"){vox.on=false;voxSay("La dictée vocale demande une connexion Internet.")}else if(c==="audio-capture"){vox.on=false;voxSay("Aucun micro détecté.")}voxPaint()};
+  r.onend=()=>{if(vox.on&&vox.rec===r){if(Date.now()-vox.t0<700){vox.fast=(vox.fast||0)+1;if(vox.fast>=4){vox.on=false;vox.rec=null;voxSay("La dictée s’est arrêtée. Réessayez dans un instant.");voxPaint();return}}else vox.fast=0;setTimeout(()=>{if(vox.on&&vox.rec===r){try{voxListen()}catch(e){vox.on=false;voxPaint()}}},120)}else voxPaint()};
+  vox.rec=r;try{r.start()}catch(e){vox.on=false;voxSay("Impossible de démarrer la dictée.")}voxPaint()}
 function voxStart(){
   if(!VOXSR)return;
   if(navigator.onLine===false){voxSay("La dictée vocale demande une connexion Internet.");return}
-  const r=new VOXSR();r.lang="fr-FR";r.continuous=true;r.interimResults=false;r.maxAlternatives=1;
-  r.onresult=ev=>{for(let i=ev.resultIndex;i<ev.results.length;i++)if(ev.results[i].isFinal)voxHandle(ev.results[i][0].transcript)};
-  r.onerror=ev=>{const c=ev&&ev.error;if(c==="not-allowed"||c==="service-not-allowed"){vox.on=false;voxSay("Le micro est refusé. Autorisez le micro pour ce site dans le navigateur.")}else if(c==="network"){vox.on=false;voxSay("La dictée vocale demande une connexion Internet.")}else if(c==="audio-capture"){vox.on=false;voxSay("Aucun micro détecté.")}voxPaint()};
-  r.onend=()=>{if(vox.on&&vox.rec===r)setTimeout(()=>{try{r.start()}catch(e){}},250);else voxPaint()};
-  vox.rec=r;vox.on=true;voxSay("Je vous écoute : dites les notes, puis « suivant ».");try{r.start()}catch(e){vox.on=false}voxPaint()}
+  vox.on=true;vox.fast=0;vox.heard="";voxSay("Je vous écoute : dites les notes, puis « suivant ».");voxListen()}
 function voxStop(){vox.on=false;const r=vox.rec;vox.rec=null;try{r&&r.stop()}catch(e){}voxSay("Dictée arrêtée.");voxPaint()}
 function voxMount(){
   if(!VOXSR)return;const L=document.getElementById("list"),ng=L&&L.querySelector(".ng");if(!ng)return;
