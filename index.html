@@ -326,7 +326,7 @@ let db,tab="menu",cur=null,q="",fc="",tmp=null,fillM=()=>{};
 const nextName=n=>{const k=db.classes.filter(c=>c.niveau===n).length;return cyc(n)===1?n+String.fromCharCode(65+k):n+(k+1)};
 function seed(){return{seq:1,classes:[],matieres:[],profs:[],eleves:[],notes:[],etab:etabDef()}}
 function load(){try{const r=localStorage.getItem(LS);if(r)return JSON.parse(r)}catch(e){}return seed()}
-function save(){if(window.__wipe)return;try{const ln=window.licName&&window.licName();if(ln&&db&&db.etab&&db.etab.nom!==ln)db.etab.nom=ln}catch(e){}try{localStorage.setItem(LS,JSON.stringify(db))}catch(e){}if(ENS&&!ensBusy)ensPush();else if(!ENS&&db&&db.sync&&db.sync.key&&DB_URL&&window.licOK&&window.licOK())autoRef();dsMark()}
+function save(){if(window.__wipe)return;try{window.licFirstUse&&window.licFirstUse()}catch(e){}try{const ln=window.licName&&window.licName();if(ln&&db&&db.etab&&db.etab.nom!==ln)db.etab.nom=ln}catch(e){}try{localStorage.setItem(LS,JSON.stringify(db))}catch(e){}if(ENS&&!ensBusy)ensPush();else if(!ENS&&db&&db.sync&&db.sync.key&&DB_URL&&window.licOK&&window.licOK())autoRef();dsMark()}
 const OUTPUT_TABS=new Set(["bulletin","stats","examen","emploi","listes"]);
 function requireLicensedOutput(feature){
   if(typeof ENS!=="undefined"&&ENS)return true;
@@ -614,6 +614,7 @@ function renderNotes(){if(ENS&&ensSt)$("#lead").textContent=ensSt;
     $("#pv2").onclick=()=>commitNotes(()=>{nst.i--;nst.foc=true;renderNotes()});
     $("#nx").onclick=()=>commitNotes(()=>{if(nst.i>=els.length-1){renderNotes();$("#nmsg").textContent="Vous avez atteint le dernier élève de la classe. Les notes sont enregistrées.";return}nst.i++;nst.foc=true;renderNotes()});
     if(nst.foc){nst.foc=false;const fi=L.querySelector("input");if(fi)fi.focus()}
+    try{voxMount()}catch(e){}
   }else{
     const mats=db.matieres.filter(m=>m.niveau===C.niveau);
     const res=els.map(e=>{const tt=(e.transfert||{})[nst.p];if(tt&&nn(tt.mg)!=null)return{e,mg:nn(tt.mg),c:0,imp:1,irk:tt.rk};let s=0,k=0,c=0;mats.forEach(m=>{const r=calc(getN(e.id,m.matiere,nst.p),+m.coef);if(r.mo!=null){s+=r.mp;k+=+m.coef;c++}});return{e,mg:k?s/k:null,c}});
@@ -622,6 +623,63 @@ function renderNotes(){if(ENS&&ensSt)$("#lead").textContent=ensSt;
     L.innerHTML=res.map(r=>`<li><div class="row" style="cursor:default"><span class="num">${r.rk??"—"}</span><span class="txt"><div class="t">${ENT.eleves.title(r.e)}</div><div class="s">Moyenne générale ${fm(r.mg)} · ${r.imp?"reprise de l’établissement d’origine":r.c+" matière(s) sur "+mats.length}</div></span></div></li>`).join("");
   }
 }
+
+/* ===== Dictée vocale des notes (reconnaissance vocale du navigateur, en français) ===== */
+const vox={on:false,rec:null,p:0,sid:null,q:Promise.resolve(),heard:"",msg:""};
+const VOXSR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const VNUM={zero:0,un:1,une:1,deux:2,trois:3,quatre:4,cinq:5,six:6,sept:7,huit:8,neuf:9,dix:10,onze:11,douze:12,treize:13,quatorze:14,quinze:15,seize:16,vingt:20};
+const VCMD={suivant:"next",suivante:"next",next:"next",precedent:"prev",precedente:"prev",effacer:"clear",efface:"clear",annuler:"clear",recommencer:"clear",corriger:"clear",enregistrer:"save",sauvegarder:"save",stop:"stop",arreter:"stop",oui:"yes",confirmer:"yes",non:"no",vide:"skip",rien:"skip",neant:"skip",saute:"skip",passe:"skip",absent:"skip"};
+function voxParse(t){
+  let x=String(t||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
+  x=x.replace(/(\d),(\d)/g,"$1.$2").replace(/[^a-z0-9.\s]/g," ").replace(/(^|[^0-9])\.|\.(?![0-9])/g,"$1 ").replace(/-/g," ");
+  const w=x.split(/\s+/).filter(Boolean),out=[];
+  for(let i=0;i<w.length;i++){const a=w[i],nx=w[i+1],last=out[out.length-1];
+    if(/^\d+(\.\d+)?$/.test(a)){out.push({n:a});continue}
+    if(a==="dix"&&(nx==="sept"||nx==="huit"||nx==="neuf")){out.push({n:String(10+VNUM[nx])});i++;continue}
+    if(VNUM[a]!==undefined){out.push({n:String(VNUM[a])});continue}
+    if(a==="virgule"||a==="point"){if(last&&last.n!==undefined&&last.n.indexOf(".")<0){if(/^\d+$/.test(nx||"")){last.n+="."+nx;i++}else if(VNUM[nx]!==undefined&&VNUM[nx]<10){last.n+="."+VNUM[nx];i++}}continue}
+    if(a==="demi"||a==="demie"){if(last&&last.n!==undefined&&last.n.indexOf(".")<0)last.n+=".5";continue}
+    if(VCMD[a]){out.push({c:VCMD[a]});continue}
+  }
+  return out}
+const voxSleep=ms=>new Promise(r=>setTimeout(r,ms));
+function voxInputs(){return [...document.querySelectorAll("#list input[data-f]")]}
+function voxSync(){const I=voxInputs();if(!I.length||!nst.d)return null;if(vox.sid!==nst.d.id){vox.sid=nst.d.id;let k=0;while(k<I.length&&I[k].value!=="")k++;vox.p=k}return I}
+function voxSay(m){vox.msg=m;const e=document.getElementById("voxs");if(e)e.textContent=m}
+function voxPaint(){
+  const b=document.getElementById("voxb"),I=voxInputs();
+  if(b){b.textContent=vox.on?"⏹ Arrêter la dictée":"🎤 Dicter les notes";b.style.background=vox.on?"#c4392d":"";b.style.color=vox.on?"#fff":""}
+  I.forEach((e,i)=>{e.style.boxShadow=vox.on&&i===vox.p?"0 0 0 3px #2e7d32":""});
+  const h=document.getElementById("voxh");if(h)h.textContent=vox.heard?"Entendu : « "+vox.heard+" »":""}
+async function voxRun(acts){
+  for(const a of acts){
+    const I=voxSync();
+    if(a.c==="yes"||a.c==="no"){const d=document.getElementById("dlg3");if(d&&d.open){document.getElementById(a.c==="yes"?"cy":"cn").click();await voxSleep(450);vox.sid=null}continue}
+    if(a.c==="stop"){voxStop();return}
+    if(!I)continue;
+    if(a.n!==undefined){
+      if(vox.p>=I.length){voxSay("Toutes les cases de cet élève sont remplies. Dites « suivant » ou « effacer ».");continue}
+      if(!noteValide(a.n)){voxSay("« "+a.n.replace(".",",")+" » refusé : la note doit être entre 0 et 20.");continue}
+      const el=I[vox.p];el.value=a.n.replace(".",",");el.dispatchEvent(new Event("input",{bubbles:true}));vox.p++;voxSay("")}
+    else if(a.c==="skip"){if(vox.p<I.length)vox.p++}
+    else if(a.c==="clear"){I.forEach(e=>{if(e.value!==""){e.value="";e.dispatchEvent(new Event("input",{bubbles:true}))}});vox.p=0;voxSay("Cases effacées pour cet élève.")}
+    else if(a.c==="next"||a.c==="prev"||a.c==="save"){const b=document.getElementById(a.c==="next"?"nx":a.c==="prev"?"pv2":"sv");if(b&&!b.disabled){b.click();await voxSleep(500);vox.sid=null;voxSync()}}
+    voxPaint()}
+  voxPaint()}
+function voxHandle(t){vox.heard=String(t||"").trim();voxPaint();vox.q=vox.q.then(()=>voxRun(voxParse(t))).catch(()=>{})}
+function voxStart(){
+  if(!VOXSR)return;
+  if(navigator.onLine===false){voxSay("La dictée vocale demande une connexion Internet.");return}
+  const r=new VOXSR();r.lang="fr-FR";r.continuous=true;r.interimResults=false;r.maxAlternatives=1;
+  r.onresult=ev=>{for(let i=ev.resultIndex;i<ev.results.length;i++)if(ev.results[i].isFinal)voxHandle(ev.results[i][0].transcript)};
+  r.onerror=ev=>{const c=ev&&ev.error;if(c==="not-allowed"||c==="service-not-allowed"){vox.on=false;voxSay("Le micro est refusé. Autorisez le micro pour ce site dans le navigateur.")}else if(c==="network"){vox.on=false;voxSay("La dictée vocale demande une connexion Internet.")}else if(c==="audio-capture"){vox.on=false;voxSay("Aucun micro détecté.")}voxPaint()};
+  r.onend=()=>{if(vox.on&&vox.rec===r)setTimeout(()=>{try{r.start()}catch(e){}},250);else voxPaint()};
+  vox.rec=r;vox.on=true;voxSay("Je vous écoute : dites les notes, puis « suivant ».");try{r.start()}catch(e){vox.on=false}voxPaint()}
+function voxStop(){vox.on=false;const r=vox.rec;vox.rec=null;try{r&&r.stop()}catch(e){}voxSay("Dictée arrêtée.");voxPaint()}
+function voxMount(){
+  if(!VOXSR)return;const L=document.getElementById("list"),ng=L&&L.querySelector(".ng");if(!ng)return;
+  if(!document.getElementById("voxbar")){ng.insertAdjacentHTML("afterend",'<div id="voxbar" style="padding:2px 14px 8px"><button class="btnline" id="voxb" style="width:100%"></button><div class="s" id="voxs" role="status" style="margin-top:4px"></div><div class="s" id="voxh"></div><div class="s" style="margin-top:2px">Dites les notes dans l’ordre (Interro 1, Interro 2, Devoir, Compo) puis « suivant ». Autres mots : « vide » (case sans note), « précédent », « effacer », « enregistrer », « oui » / « non », « stop ».</div></div>');document.getElementById("voxb").onclick=()=>{vox.on?voxStop():voxStart()};document.getElementById("voxs").textContent=vox.msg||""}
+  vox.sid=null;voxSync();voxPaint()}
 /* une note valide : vide, ou un nombre de 0 à 20 (virgule ou point) ; tout le reste est refusé */
 const noteValide=s=>{const v=String(s??"").trim().replace(",",".");return v===""||(/^(\d+(\.\d*)?|\.\d+)$/.test(v)&&+v<=20)};
 const NOTE_MSG=v=>"La note « "+String(v).trim()+" » n’est pas valide : elle doit être comprise entre 0 et 20. Veuillez la corriger.";
@@ -1976,8 +2034,8 @@ function renderSync(L){
   $("#sy_r").onclick=async()=>{if(!requireLicensedOutput("la récupération des notes à distance"))return;if(!rd())return m(NO);if(!await needKt())return m(NOKT);m("Récupération…");try{const n=await pullNotes();m(n+" nouvelle(s) note(s) récupérée(s).")}catch(e){m("Échec de la récupération. Vérifiez la connexion.")}};
   $("#sy_c").onclick=()=>printCodes();$("#sy_l").onclick=async()=>{if(!requireLicensedOutput("la création du lien enseignant"))return;if(!rd())return m(NO);if(!await needKt())return m(NOKT);m("Envoi des listes…");try{
       if(dsOn()&&!await dsRun("force"))throw 0;await syncRef();
-      let g="",exp=0;try{const cur=await syGet("teacherLink");if(cur&&typeof cur.token==="string"&&/^[0-9a-f]{48}$/.test(cur.token)&&Number.isFinite(cur.exp)&&Date.now()<cur.exp-36e5){g=cur.token;exp=cur.exp}}catch(e){}
-      if(!g){g=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");const created=Date.now();exp=created+7*864e5;await syPut("teacherLink",{token:g,created,exp})}
+      const g=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,"0")).join("");
+      const created=Date.now(),exp=created+7*864e5;await syPut("teacherLink",{token:g,created,exp});
       const o=$("#sy_o");o.value=(APP_URL?APP_URL.replace(/\/$/,"")+"/":location.href.split("#")[0].split("?")[0])+"?ens="+encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify({k:S.key,g})))))+"#"+window.licKt();o.style.display="";o.select();$("#sy_sh").style.display="";m(/claude/i.test(location.hostname)&&!APP_URL?"Ce lien ne marchera qu’une fois l’application hébergée sur votre site : générez-le depuis votre adresse finale.":"Lien prêt, valable 7 jours (jusqu’au "+new Date(exp).toLocaleDateString("fr-FR")+"). Touchez « Partager le lien » ou copiez-le.")}catch(e){return m("Impossible de créer le lien. Vérifiez la connexion et les règles de la base Firebase.")}};
   $("#sy_sh").onclick=async()=>{
     const o=$("#sy_o"),u=o.value;let ok=false;
@@ -2353,7 +2411,6 @@ function renderMenu(){
   const it=[["accueil","🏫","Établissement","Nom, logo, directeur, accès"],["classes","🏷️","Classes",db.classes.length+" classe(s)"],["matieres","📚","Matières",db.matieres.length+" matière(s)"],["profs","👨‍🏫","Professeurs",db.profs.length+" professeur(s)"],["eleves","🎓","Élèves",db.eleves.length+" élève(s)"],["notes","✍️","Saisie des notes","Par classe et matière"],["bulletin","📄","Bulletins","Affichage et PDF"],["stats","📊","Statistiques","Résultats par classe"],["examen","📝","Examens blancs","Notes et classement"],["emploi","🗓️","Emplois du temps","Génération et PDF"],["listes","📋","Listes de classe","Fiches de relevé de notes"]];
   if(!ENS)it.splice(6,0,["suivi","📈","Suivi de la saisie","Administrateur"]);
   L.innerHTML='<li class="mg">'+it.map(i=>`<button type="button" class="mbtn" data-t="${i[0]}"><span class="mi">${i[1]}</span><b>${i[2]}</b><span class="s">${i[3]}</span></button>`).join("")+"</li>"+((window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone?"":'<li style="list-style:none;padding:18px 12px 0"><button type="button" class="btnline" id="pwa_btn" style="width:100%">📲 Installer l’application</button></li>')+'<li style="list-style:none;padding:18px 12px 4px"><button type="button" class="btnline" id="wipe" style="width:100%;border-color:#b3261e;color:#b3261e">🗑️ Effacer des données…</button></li>'+(!ENS&&window.licConnecte&&window.licConnecte()?'<li style="list-style:none;padding:4px 12px 12px"><button type="button" class="btnline" id="logout" style="width:100%">🚪 Se déconnecter</button></li>':"");
-  if(!ENS&&window.licConnecte&&!window.licConnecte()){L.insertAdjacentHTML("afterbegin",'<li style="list-style:none;padding:0 12px 12px;display:grid;gap:8px"><button type="button" class="btnline" id="ac_free" style="width:100%;font-weight:700">Créer un compte gratuit</button><button type="button" class="btnline" id="ac_in" style="width:100%">J’ai déjà un accès</button></li>');$("#ac_free").onclick=()=>window.licEssai();$("#ac_in").onclick=()=>window.licShow()}
   if(!ENS&&window.licTrial&&window.licTrial()){L.insertAdjacentHTML("afterbegin",'<li style="list-style:none;padding:0 12px 12px"><div style="border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--surface)"><b>Compte gratuit</b><div class="s" style="margin:4px 0 10px">La saisie des notes à distance par les enseignants reste disponible. Seules quelques fonctions sont limitées (statistiques, emplois du temps, PDF, impression). Pour les débloquer, contactez le développeur ScolaNova afin d’obtenir votre code de confirmation, puis touchez « Activer mon compte » : vos données sont conservées.</div><button type="button" class="btnline" id="lic_up" style="width:100%;font-weight:700">🔓 Activer mon compte</button></div></li>');$("#lic_up").onclick=()=>{if(window.licShow)window.licShow("Saisissez l’identifiant et le mot de passe reçus avec votre code de confirmation. Toutes vos données actuelles sont conservées.")}}
   $("#wipe").onclick=openWipe;if($("#logout"))$("#logout").onclick=seDeconnecter;
   if($("#pwa_btn"))$("#pwa_btn").onclick=()=>{if(window.pwaInstall)window.pwaInstall()};
@@ -2566,7 +2623,7 @@ $("#list").onclick=e=>{const b=e.target.closest(".row");if(!b)return;if(selMode)
 $("#back").onclick=()=>{const go=()=>{tab="menu";q="";fc="";render();scrollTo(0,0)};typeof commitNotes==="function"?commitNotes(go):go()};
 $("#nav").onclick=e=>{const b=e.target.closest("button");if(b){const dest=b.dataset.t;if(OUTPUT_TABS.has(dest)&&!requireLicensedOutput(({bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF"})[dest]))return;commitNotes(()=>{tab=dest;q="";fc="";render();scrollTo(0,0)})}};
 
-db=ENS?(()=>{try{const k=String(JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(TOK))))).k||"");let r=localStorage.getItem(LS);const old=r?String((JSON.parse(r).sync||{}).key||""):"";if(k&&old&&old!==k){localStorage.setItem(LS+"@"+old,r);r=localStorage.getItem(LS+"@"+k);if(r)localStorage.setItem(LS,r);else localStorage.removeItem(LS)}if(r)return JSON.parse(r)}catch(e){}return{classes:[],matieres:[],profs:[],eleves:[],notes:[],seq:1,etab:etabDef()}})():load();db.notes=db.notes||[];db.exams=db.exams||[];db.edt=db.edt||{refus:{},apm:{},jum:false,res:null};db.nat=db.nat||{};db.etab=db.etab||etabDef();
+db=ENS?(()=>{try{const r=localStorage.getItem(LS);if(r)return JSON.parse(r)}catch(e){}return{classes:[],matieres:[],profs:[],eleves:[],notes:[],seq:1,etab:etabDef()}})():load();db.notes=db.notes||[];db.exams=db.exams||[];db.edt=db.edt||{refus:{},apm:{},jum:false,res:null};db.nat=db.nat||{};db.etab=db.etab||etabDef();
 if(!ENS)initialiserMatriculesExistants();if(!ENS&&ensureCodes())save();
 if(ENS){document.body.classList.add("ens");ORDER.splice(0,ORDER.length,...(ENSX?["examen"]:["notes",...((db.xref||[]).length?["examen"]:[])]));tab=ENSX?"examen":"notes";try{const c=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(TOK)))));db.sync={url:DB_URL,key:String(c.k||"")};ensGeneration=String(c.g||"");ENS_KT=KTH||(()=>{try{return localStorage.getItem("scolanova-ens-kt")||""}catch(e){return ""}})();try{if(KTH)localStorage.setItem("scolanova-ens-kt",KTH)}catch(e){}}catch(e){}render();ensLoad()}else render();
 window.LOGOJ=window.LOGOJ||{};
@@ -2585,8 +2642,13 @@ prepLogo();
   const licExpiration=t=>{const d=new Date(t||Date.now());return new Date(d.getMonth()<6?d.getFullYear():d.getFullYear()+1,11,15,23,59,59).getTime()};
   window.licExpiration=licExpiration;
   const expired=()=>{const l=get();return !!(l&&l.ty!=="essai"&&l.x&&Date.now()>l.x)};
+  /* Contrôle de la licence sur Internet : sans vérification réussie depuis plus de 30 jours, l'application demande de se connecter (comptes gratuits exclus) */
+  const VERIF_JOURS=30;
+  const stale=()=>{const l=get();if(!l||!l.id||!l.k||l.ty==="essai"||!l.lv)return false;const dt=Date.now()-l.lv;return dt>VERIF_JOURS*864e5||dt<-864e5};
+  window.licStale=stale;
+  (function(){const l=get();if(l&&l.id&&l.k&&l.ty!=="essai"&&!l.lv){l.lv=Date.now();try{localStorage.setItem(KEY,JSON.stringify(l))}catch(e){}}})();
   const expMsg=x=>{const l=get();return l&&l.ty==="essai"?"Votre essai gratuit s’est terminé le "+fd(x)+". Contactez votre fournisseur ScolaNova pour obtenir votre licence : vos données restent conservées.":"Votre licence a expiré le "+fd(x)+". Contactez votre fournisseur ScolaNova pour la renouveler : vos données restent conservées."};
-  const ok=()=>{const l=get();return !!(l&&l.id&&l.k)&&!expired()};
+  const ok=()=>{const l=get();return !!(l&&l.id&&l.k)&&!expired()&&!stale()};
   /* Signature du développeur (ECDSA P-256) : seule une licence signée est une vraie licence. La clé publique est intégrée par le générateur d’accès. Tant qu’elle est absente (null), l’ancien comportement est conservé. */
   const LIC_PUB=/*LICPUB*/{"kty":"EC","crv":"P-256","x":"wpIof8yOAje0lpcfwgLuFvsm_UT_dxQ9aLdd4nZvuM4","y":"yVaupKPn8ZN68T_uW3PgdYh3aATU2kXGffOJYa2DAOY"}/*LICPUB-END*/;
   let signedOK=false;
@@ -2647,16 +2709,18 @@ function genPwd(){const A="ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz2345678
   function close(){if(ov){ov.remove();ov=null}document.body.classList.remove("locked")}
   function show(msg){
     close();document.body.classList.add("locked");ov=document.createElement("div");ov.id="lock";
-    const must=expired();
-    if(expired())msg=expMsg(get().x)+" Vous ne pouvez plus utiliser ScolaNova avec cet accès. Si votre licence vient d’être renouvelée, saisissez votre identifiant et votre mot de passe ; sinon, déconnectez-vous : vos données seront enregistrées sur le serveur puis effacées de cet appareil.";
+    const must=expired()||stale();
+    if(stale()&&!expired())msg="Pour la sécurité de votre licence, ScolaNova doit la vérifier sur Internet (dernière vérification il y a plus de "+VERIF_JOURS+" jours). Connectez-vous à Internet puis touchez « Vérifier ma licence ». Vos données restent conservées sur l’appareil.";
+    else if(expired())msg=expMsg(get().x)+" Vous ne pouvez plus utiliser ScolaNova avec cet accès. Si votre licence vient d’être renouvelée, saisissez votre identifiant et votre mot de passe ; sinon, déconnectez-vous : vos données seront enregistrées sur le serveur puis effacées de cet appareil.";
     else if(must&&!msg)msg="Vous êtes déconnecté. Saisissez votre identifiant et votre mot de passe pour vous reconnecter.";
     const waT=(()=>{const l=get();let t="Bonjour, je souhaite obtenir mon code de confirmation ScolaNova.";if(l&&l.id)t+=" Établissement : "+(l.nom||"non renseigné")+". Identifiant du compte "+(l.ty==="essai"?"gratuit":"actuel")+" : "+l.id+".";return encodeURIComponent(t)})();
     ov.innerHTML=`<div class="lbox"><h2 style="margin:0 0 6px">Activer votre accès</h2><div class="s" style="margin-bottom:10px">${msg||"Pour enregistrer vos données, saisissez l’identifiant et le mot de passe remis par votre fournisseur ScolaNova. Avec le compte gratuit, vous pouvez saisir les classes, matières, professeurs, élèves et notes, puis consulter les bulletins à l’écran. Les statistiques et l’affichage des emplois du temps sont verrouillés ; l’export PDF et l’impression des bulletins sont désactivés. Pour les débloquer, contactez le développeur ScolaNova afin d’obtenir votre code de confirmation."}</div>
     <label>Identifiant</label><input id="lc_u" autocapitalize="off" autocomplete="off"><label>Mot de passe</label><input id="lc_p" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
     <a href="https://wa.me/22890535045?text=${waT}" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;justify-content:center;gap:9px;margin:12px 0;padding:11px;border-radius:9px;background:#25D366;color:#fff;text-decoration:none;font-weight:700"><svg width="23" height="23" viewBox="0 0 32 32" aria-hidden="true" style="fill:currentColor"><path d="M16 .8A15 15 0 0 0 3.1 23.5L1 31l7.7-2A15.1 15.1 0 1 0 16 .8zm0 27.4a12.3 12.3 0 0 1-6.3-1.7l-.5-.3-4.6 1.2 1.2-4.5-.3-.5A12.4 12.4 0 1 1 16 28.2zm6.8-9.2c-.4-.2-2.1-1-2.5-1.1-.3-.1-.6-.2-.8.2-.3.4-.9 1.1-1.1 1.3-.2.3-.4.3-.8.1-.4-.2-1.5-.6-2.9-1.8-1.1-1-1.8-2.1-2-2.5-.2-.4 0-.6.2-.8l.6-.7c.2-.2.3-.4.4-.6.1-.2 0-.5 0-.7-.1-.2-.8-1.9-1.1-2.6-.3-.7-.6-.6-.8-.6h-.7c-.2 0-.7.1-1 .5-.4.4-1.3 1.3-1.3 3.1s1.3 3.6 1.5 3.8c.2.3 2.6 4 6.2 5.5.9.4 1.6.6 2.1.7.9.3 1.7.2 2.3.1.7-.1 2.1-.9 2.4-1.8.3-.9.3-1.7.2-1.8-.1-.2-.3-.3-.7-.5z"/></svg>Nous contacter sur WhatsApp</a>
-    <div class="err" id="lc_e" role="alert"></div><div class="btns">${must?"":`<button type="button" id="lc_x">Plus tard</button>`}${expired()?`<button type="button" id="lc_d">Se déconnecter</button>`:""}${get()?"":`<button type="button" id="lc_t">Créer un compte gratuitement</button>`}<button type="button" class="ok" id="lc_ok">Activer</button></div></div>`;
+    <div class="err" id="lc_e" role="alert"></div><div class="btns">${must?"":`<button type="button" id="lc_x">Plus tard</button>`}${stale()&&!expired()?`<button type="button" id="lc_v">Vérifier ma licence</button>`:""}${expired()?`<button type="button" id="lc_d">Se déconnecter</button>`:""}${get()?"":`<button type="button" id="lc_t">Créer un compte gratuitement</button>`}<button type="button" class="ok" id="lc_ok">Activer</button></div></div>`;
     document.body.appendChild(ov);const q=s=>ov.querySelector(s),e=m=>{q("#lc_e").textContent=m};
     if(q("#lc_x"))q("#lc_x").onclick=close;
+    if(q("#lc_v"))q("#lc_v").onclick=async()=>{if(!navigator.onLine)return e("Pas de connexion Internet. Connectez-vous puis réessayez.");q("#lc_v").disabled=true;e("Vérification…");const r=await check();if(ov&&!get())return;if(r&&!stale()){close();drawBar();try{render()}catch(x){}}else if(ov){e("Vérification impossible pour le moment. Vérifiez votre connexion et réessayez.");if(q("#lc_v"))q("#lc_v").disabled=false}};
     if(q("#lc_d"))q("#lc_d").onclick=()=>{if(typeof seDeconnecter==="function")seDeconnecter()};
     if(q("#lc_t"))q("#lc_t").onclick=()=>showEssai();
     q("#lc_ok").onclick=async()=>{
@@ -2671,7 +2735,7 @@ function genPwd(){const A="ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz2345678
         if(enteredPw.trim().length<10)throw"Le mot de passe doit contenir au moins 10 caractères.";
         const X=await tryLogin(d,enteredPw);if(!X)throw"Identifiant ou mot de passe incorrect.";
         const xp=d.type==="essai"?0:expOf(d);if(xp&&Date.now()>xp)throw expMsg(xp);
-        const k=X.k,kd=X.kd,ek=X.ek,kt=X.kt,old=get();localStorage.setItem(KEY,JSON.stringify({id,nom:d.nom||"",k,kd,ek,kt,hh:d.h,x:xp,ty:d.type||"",sg:(typeof d.sig==="string"&&d.sig.length<=200?d.sig:""),t:Date.now()}));localStorage.removeItem(REQ);await verifySig();
+        const k=X.k,kd=X.kd,ek=X.ek,kt=X.kt,old=get();localStorage.setItem(KEY,JSON.stringify({id,nom:d.nom||"",k,kd,ek,kt,hh:d.h,x:xp,ty:d.type||"",lv:Date.now(),sg:(typeof d.sig==="string"&&d.sig.length<=200?d.sig:""),t:Date.now()}));localStorage.removeItem(REQ);await verifySig();
         if(old&&old.k&&old.k!==k&&window.dsReset)window.dsReset();
         db.sync=db.sync||{};db.sync.url=DB_URL;db.sync.key=k;
         close();drawBar();save();render();if(window.dsKick)window.dsKick();
@@ -2754,23 +2818,30 @@ function genPwd(){const A="ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz2345678
     setTimeout(()=>{const f=q("#et_n");if(f)f.focus()},50);
   }
   async function check(){
-    const l=get();if(!l||!DB_URL||!navigator.onLine)return;
+    const l=get();if(!l||!DB_URL||!navigator.onLine)return false;let okc=false;
     try{const r=await lic(l.id);if(!r.ok)return;const d=await r.json();
       if(!d||d.actif===false||d.h!==l.hh){try{localStorage.setItem("scolanova-lic-sauv",JSON.stringify(l))}catch(e){}if(!d&&l.ty==="essai"){if(!sessionStorage.getItem("scolanova-lic-avis")){try{sessionStorage.setItem("scolanova-lic-avis","1")}catch(e){}window.licNotice&&window.licNotice("Votre compte gratuit n’est plus enregistré sur le serveur, mais vos données restent sur cet appareil et continuent d’être enregistrées. Faites une sauvegarde (Établissement, puis Sauvegarde des données) et contactez ScolaNova.")}return}localStorage.removeItem(KEY);drawBar();show(!d&&l.ty==="essai"?"Votre compte gratuit n’est plus enregistré sur le serveur. Vos données restent sur cet appareil : ne les effacez pas. Touchez « Créer un compte gratuitement » pour les synchroniser à nouveau.":"Votre accès n’est plus valide (désactivé ou renouvelé). Saisissez vos nouveaux identifiants ou contactez votre fournisseur.");return}
+      l.lv=Date.now();okc=true;try{localStorage.setItem(KEY,JSON.stringify(l))}catch(e){}
       const sg=typeof d.sig==="string"&&d.sig.length<=200?d.sig:"";if((l.sg||"")!==sg){l.sg=sg;localStorage.setItem(KEY,JSON.stringify(l))}await verifySig();
       const xp=d.type==="essai"?0:expOf(d);if((l.x||0)!==xp||(l.ty||"")!==(d.type||"")){l.x=xp;l.ty=d.type||"";localStorage.setItem(KEY,JSON.stringify(l))}if(xp&&Date.now()>xp){drawBar();show(expMsg(xp));return}
       const nn=d.nom?String(d.nom).trim():"";if(nn&&nn!==l.nom){l.nom=nn;localStorage.setItem(KEY,JSON.stringify(l))}
       if(window.licApplyName())render()}catch(e){}
+    return okc&&!!get()&&!stale()
   }
+  /* Aucun écran à l’ouverture : tout est libre. Le formulaire (Plus tard / Créer un compte gratuitement / Activer) apparaît à la première saisie. */
+  let _usr=0,_asked=false;["pointerdown","keydown"].forEach(ev=>document.addEventListener(ev,()=>{_usr=Date.now()},true));
+  window.licFirstUse=()=>{try{if(_asked||get()||ENS||Date.now()-_usr>3000||!DB_URL||!navigator.onLine)return;if(!(db&&(db.classes||[]).length+(db.matieres||[]).length+(db.eleves||[]).length+(db.profs||[]).length))return;if(document.getElementById("lock")||document.getElementById("vlock"))return;_asked=true;setTimeout(()=>{try{if(!get())show("Bienvenue sur ScolaNova. Essayez ScolaNova gratuitement, sans limite de durée : saisie des notes et consultation des bulletins à l’écran. Les statistiques, l’affichage des emplois du temps, l’export PDF et l’impression des bulletins sont limités avec le compte gratuit. Créez l’accès de votre établissement ou saisissez vos identifiants.")}catch(e){}},300)}catch(e){}};
   /* Accès expiré ou déconnecté : l'écran de connexion est obligatoire, même hors connexion et même en cours de session */
   async function renew(){const l=get();if(!l||!DB_URL||!navigator.onLine)return;try{const r=await lic(l.id);if(!r.ok)return;const d=await r.json();if(!d||d.actif===false||d.h!==l.hh)return;const xp=d.type==="essai"?0:expOf(d);if(xp&&xp!==l.x){l.x=xp;localStorage.setItem(KEY,JSON.stringify(l));if(!expired()){close();drawBar();try{render()}catch(e){}}}}catch(e){}}
-  const mustLock=()=>expired();
+  const mustLock=()=>expired()||stale();
   setTimeout(()=>{try{if(mustLock()&&!ov)show()}catch(e){}},400);
   setInterval(()=>{try{if(!ov){if(mustLock())show()}else if(expired())renew()}catch(e){}},60000);
+  /* retour d’Internet pendant le blocage « vérification » : on vérifie tout seul et on débloque */
+  window.addEventListener("online",async()=>{try{if(stale()&&!expired()){const r=await check();if(r&&ov&&!stale()){close();drawBar();try{render()}catch(x){}}}}catch(e){}});
   document.addEventListener("visibilitychange",()=>{try{if(!document.hidden&&mustLock()&&!ov)show()}catch(e){}});
   window.licExpire=expired;
   window.licGate=()=>{if(ok())return false;if(!asked){asked=true;show()}return true};
-  window.licOK=ok;window.licShow=show;window.licEssai=()=>{show();if(!get())showEssai()};
+  window.licOK=ok;window.licShow=show;
   /* Nom officiel de l'établissement activé (vient de l'enregistrement créé par le générateur d'accès) */
   window.licName=()=>{const l=get();return l&&l.id&&l.k&&l.nom?String(l.nom).trim():""};
   window.licApplyName=()=>{const n=window.licName();if(!n||typeof db==="undefined"||!db)return false;db.etab=db.etab||etabDef();if(db.etab.nom===n)return false;db.etab.nom=n;try{localStorage.setItem(LS,JSON.stringify(db))}catch(e){}return true};
@@ -2787,8 +2858,7 @@ function genPwd(){const A="ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz2345678
   window.licInfo=()=>{const l=get();return l?(l.nom||l.id)+" — activé":"non activé (mode découverte)"};
   /* vrai seulement si un compte est connecté : le bouton « Se déconnecter » n’apparaît que dans ce cas */
   window.licConnecte=()=>{const l=get();return !!(l&&l.id&&l.k)};
-  drawBar();verifySig();check();
-  if(!get())try{render()}catch(e){}
+  drawBar();verifySig();check().then(r=>{try{if(r&&ov&&ov.querySelector("#lc_v")&&!stale()){close();drawBar();render()}}catch(e){}});
   if(window.licApplyName())try{render()}catch(e){}
 })();
 
