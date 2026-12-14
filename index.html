@@ -543,6 +543,7 @@ const nn=x=>x===""||x==null||isNaN(+x)?null:+x;
 const fm=x=>x==null?"—":(Math.round(x*100)/100).toFixed(2).replace(".",",");
 const fmScore=x=>{if(x==null||x===""||!Number.isFinite(Number(x)))return "—";const a=(Math.round(Number(x)*100)/100).toFixed(2).replace(".",",").split(",");return a[0].padStart(2,"0")+","+a[1]};
 const getN=(e,m,p)=>db.notes.find(n=>n.e===e&&n.m===m&&n.p===p);
+function coefTot(ms){return ms.reduce((a,m)=>a+(+String(m.coef).replace(",",".")||0),0)}   // total des coefficients prévus pour la classe (toutes les matières du niveau)
 function calc(n,coef){
   if(!n)return{};
   const v=[n.i1,n.i2,n.dv].map(nn).filter(x=>x!==null),cp=nn(n.cp);
@@ -618,7 +619,7 @@ function renderNotes(){if(ENS&&ensSt)$("#lead").textContent=ensSt;
     try{voxMount()}catch(e){}
   }else{
     const mats=db.matieres.filter(m=>m.niveau===C.niveau);
-    const res=els.map(e=>{const tt=(e.transfert||{})[nst.p];if(tt&&nn(tt.mg)!=null)return{e,mg:nn(tt.mg),c:0,imp:1,irk:tt.rk};let s=0,k=0,c=0;mats.forEach(m=>{const r=calc(getN(e.id,m.matiere,nst.p),+m.coef);if(r.mo!=null){s+=r.mp;k+=+m.coef;c++}});return{e,mg:k?s/k:null,c}});
+    const KT=coefTot(mats);const res=els.map(e=>{const tt=(e.transfert||{})[nst.p];if(tt&&nn(tt.mg)!=null)return{e,mg:nn(tt.mg),c:0,imp:1,irk:tt.rk};let s=0,c=0;mats.forEach(m=>{const r=calc(getN(e.id,m.matiere,nst.p),+m.coef);if(r.mo!=null){s+=r.mp;c++}});return{e,mg:c&&KT?s/KT:null,c}});
     res.sort((a,b)=>(b.mg??-1)-(a.mg??-1));
     const rr=res.filter(r=>!r.imp);rr.forEach((r,i)=>{r.rk=r.mg==null?null:(i&&rr[i-1].mg!=null&&Math.round(rr[i-1].mg*100)===Math.round(r.mg*100)?rr[i-1].rk:i+1)});res.forEach(r=>{if(r.imp)r.rk=r.irk});{const ov=reclGeneral(C,nst.p,res.map(r=>({id:r.e.id,mg:r.mg})));res.forEach(r=>{if(!r.imp&&ov[r.e.id]!=null)r.rk=ov[r.e.id]})}
     L.innerHTML=res.map(r=>`<li><div class="row" style="cursor:default"><span class="num">${r.rk??"—"}</span><span class="txt"><div class="t">${ENT.eleves.title(r.e)}</div><div class="s">Moyenne générale ${fm(r.mg)} · ${r.imp?"reprise de l’établissement d’origine":r.c+" matière(s) sur "+mats.length}</div></span></div></li>`).join("");
@@ -749,8 +750,8 @@ const appr=m=>m==null?"":m<5?"Très faible":m<7?"Faible":m<9?"Très insuffisant"
 function rkOf(list,key){const a=list.filter(x=>x[key]!=null).sort((x,y)=>y[key]-x[key]),r={};a.forEach((x,i)=>{r[x.id]=i&&Math.round(a[i-1][key]*100)===Math.round(x[key]*100)?r[a[i-1].id]:i+1});return r}
 function bulData0(C,p){
   const els=db.eleves.filter(e=>e.classe===C.classe).sort(ENT.eleves.sort);
-  const mats=db.matieres.filter(m=>m.niveau===C.niveau);
-  const rows=els.map(e=>{const tt=(e.transfert||{})[p];if(tt&&nn(tt.mg)!=null){const per0={};mats.forEach(m=>{per0[m.matiere]={}});return{id:e.id,e,per:per0,mg:nn(tt.mg),s:0,k:0,imp:1,impRk:tt.rk}}const per={};let s=0,k=0;mats.forEach(m=>{const r=calc(getN(e.id,m.matiere,p),+m.coef);per[m.matiere]=r;if(r.mo!=null){s+=r.mp;k+=+m.coef}});return{id:e.id,e,per,mg:k?s/k:null,s,k}});
+  const mats=db.matieres.filter(m=>m.niveau===C.niveau),KT=coefTot(mats);
+  const rows=els.map(e=>{const tt=(e.transfert||{})[p];if(tt&&nn(tt.mg)!=null){const per0={};mats.forEach(m=>{per0[m.matiere]={}});return{id:e.id,e,per:per0,mg:nn(tt.mg),s:0,k:0,imp:1,impRk:tt.rk}}const per={};let s=0,n=0;mats.forEach(m=>{const r=calc(getN(e.id,m.matiere,p),+m.coef);per[m.matiere]=r;if(r.mo!=null){s+=r.mp;n++}});return{id:e.id,e,per,mg:n&&KT?s/KT:null,s,k:n?KT:0}});
   const rkG=rkOf(rows.filter(r=>!r.imp),"mg");rows.forEach(r=>{if(r.imp)rkG[r.id]=r.impRk});
   return{mats,rows,rkG};
 }
@@ -784,12 +785,12 @@ function bulData1(C,p){
     const oth=O.map(d=>d.rows.find(y=>y.id===r.id).mg).filter(v=>v!=null),n=oth.length+1,ann=(oth.reduce((a,b)=>a+b,0)+r.mg)/n;
     if(ann>=10||ann<th-1e-9)return;
     const pl=bonusPlan(D,r,O,p);if(!pl.ok||!Object.keys(pl.add).length)return;
-    let s2=0,k2=0;
+    let s2=0,n2=0;
     D.mats.forEach(m=>{
       if(pl.add[m.matiere]){const nt=getN(r.id,m.matiere,p);r.per[m.matiere]=calc(Object.assign({},nt,{cp:nn(nt.cp)+pl.add[m.matiere]}),+m.coef)}
-      const q=r.per[m.matiere];if(q.mo!=null){s2+=q.mp;k2+=+m.coef}
+      const q=r.per[m.matiere];if(q.mo!=null){s2+=q.mp;n2++}
     });
-    r.s=s2;r.k=k2;r.mg=k2?s2/k2:null;r.bonus=pl.add;
+    const KT2=coefTot(D.mats);r.s=s2;r.k=n2?KT2:0;r.mg=n2&&KT2?s2/KT2:null;r.bonus=pl.add;
   });
   D.rkG=rkOf(D.rows.filter(r=>!r.imp),"mg");D.rows.forEach(r=>{if(r.imp)D.rkG[r.id]=r.impRk});
   return D;
@@ -1433,7 +1434,7 @@ function statData(C,p){
   const rows=els.map(e=>{const mg=Ds.map(d=>d.rows.find(r=>r.id===e.id).mg),av=mg.filter(v=>v!=null);return{e,ref:last?(av.length?av.reduce((s,x)=>s+x,0)/av.length:null):mg[ix]}});
   const a=rows.filter(r=>r.ref!=null).sort((x,y)=>y.ref-x.ref);a.forEach((r,i)=>{r.rk=i&&Math.round(a[i-1].ref*100)===Math.round(r.ref*100)?a[i-1].rk:i+1});
   const thr=last?+C.passage:10;
-  const cr=els.map(e=>{let s=0,k=0;mats.forEach(m=>{const v=cp(e,m.matiere);if(v!=null){s+=v*+m.coef;k+=+m.coef}});return{e,ref:k?s/k:null}}).filter(r=>r.ref!=null).sort((x,y)=>y.ref-x.ref);cr.forEach((r,i)=>{r.rk=i&&Math.round(cr[i-1].ref*100)===Math.round(r.ref*100)?cr[i-1].rk:i+1});
+  const KC=coefTot(mats),cr=els.map(e=>{let s=0,k=0;mats.forEach(m=>{const v=cp(e,m.matiere);if(v!=null){s+=v*+m.coef;k++}});return{e,ref:k&&KC?s/KC:null}}).filter(r=>r.ref!=null).sort((x,y)=>y.ref-x.ref);cr.forEach((r,i)=>{r.rk=i&&Math.round(cr[i-1].ref*100)===Math.round(r.ref*100)?cr[i-1].rk:i+1});
   return{els,cols,B,thr,last,per:a,cmp:cr,ac:cr.filter(r=>r.ref>=10),jc:cr.filter(r=>r.ref<10),ad:a.filter(r=>r.ref>=thr),aj:a.filter(r=>r.ref<thr)};
 }
 function statRows(S){
