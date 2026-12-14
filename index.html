@@ -404,6 +404,7 @@ function renderSuivi(){
 }
 ENT.suivi={h:"Suivi de la saisie",lead:"Progression de chaque enseignant, par période. Réservé à l’administrateur.",need:()=>""};
 function render(){
+  try{const vw=document.getElementById("voxwrap");if(vw&&!(tab==="notes"&&nst&&nst.v==="s"))vw.style.display="none"}catch(e){}
   try{const wm=!ENS&&window.licTrial&&window.licTrial()&&(tab==="bulletin"||tab==="examen");document.body.classList.toggle("sn-wm",!!wm);
     if(wm&&!document.getElementById("sn_wm_css")){const svg='<svg xmlns="http://www.w3.org/2000/svg" width="360" height="220"><text x="180" y="115" text-anchor="middle" transform="rotate(-25 180 110)" font-family="sans-serif" font-size="20" font-weight="700" fill="#555">COMPTE GRATUIT · ScolaNova</text></svg>';const st=document.createElement("style");st.id="sn_wm_css";st.textContent='body.sn-wm::after{content:"";position:fixed;inset:0;z-index:2147483000;pointer-events:none;opacity:.2;background:url("data:image/svg+xml,'+encodeURIComponent(svg)+'") repeat}';document.head.appendChild(st)}}catch(e){}
   $("#tools").className=tab==="eleves"?"tools students-tools":"tools";
@@ -613,7 +614,7 @@ function renderNotes(){if(ENS&&ensSt)$("#lead").textContent=ensSt;
     $("#ncl").onclick=()=>commitNotes(()=>{nst.v="m";render()});if(ENS)ensQInit();$("#sv").onclick=()=>commitNotes(()=>{renderNotes();const x=$("#nmsg");if(x)x.textContent="Notes enregistrées."});
     $("#pv2").onclick=()=>commitNotes(()=>{nst.i--;nst.foc=true;renderNotes()});
     $("#nx").onclick=()=>commitNotes(()=>{if(nst.i>=els.length-1){renderNotes();$("#nmsg").textContent="Vous avez atteint le dernier élève de la classe. Les notes sont enregistrées.";return}nst.i++;nst.foc=true;renderNotes()});
-    if(nst.foc){nst.foc=false;const fi=L.querySelector("input");if(fi)fi.focus()}
+    if(nst.foc){nst.foc=false;const vb=document.getElementById("voxt");if(!(vb&&vox.on)){const fi=L.querySelector("input");if(fi)fi.focus()}}
     try{voxMount()}catch(e){}
   }else{
     const mats=db.matieres.filter(m=>m.niveau===C.niveau);
@@ -637,7 +638,14 @@ function voxParse(t){
     if(/^\d+(\.\d+)?$/.test(a)){out.push({n:a});continue}
     if(a==="dix"&&(nx==="sept"||nx==="huit"||nx==="neuf")){out.push({n:String(10+VNUM[nx])});i++;continue}
     if(VNUM[a]!==undefined){out.push({n:String(VNUM[a])});continue}
-    if(a==="virgule"||a==="point"){if(last&&last.n!==undefined&&last.n.indexOf(".")<0){if(/^\d+$/.test(nx||"")){last.n+="."+nx;i++}else if(VNUM[nx]!==undefined&&VNUM[nx]<10){last.n+="."+VNUM[nx];i++}}continue}
+    if(a==="virgule"||a==="point"){if(last&&last.n!==undefined&&last.n.indexOf(".")<0){
+      if(/^\d+$/.test(nx||"")){last.n+="."+nx;i++}
+      else if(nx==="vingt"&&w[i+2]==="cinq"){last.n+=".25";i+=2}
+      else if(nx==="cinquante"){last.n+=".5";i++}
+      else if(nx==="soixante"&&w[i+2]==="quinze"){last.n+=".75";i+=2}
+      else if(VNUM[nx]!==undefined&&VNUM[nx]<10){last.n+="."+VNUM[nx];i++}}continue}
+    if((a==="trois"&&nx==="quarts")||(a==="un"&&nx==="quart")){if(last&&last.n!==undefined&&last.n.indexOf(".")<0){last.n+=(a==="trois"?".75":".25");i++;continue}}
+    if(a==="quart"){if(last&&last.n!==undefined&&last.n.indexOf(".")<0)last.n+=".25";continue}
     if(a==="demi"||a==="demie"){if(last&&last.n!==undefined&&last.n.indexOf(".")<0)last.n+=".5";continue}
     if(VCMD[a]){out.push({c:VCMD[a]});continue}
   }
@@ -659,7 +667,7 @@ async function voxRun(acts){
     if(!I)continue;
     if(a.n!==undefined){
       if(vox.p>=I.length){voxSay("Toutes les cases de cet élève sont remplies. Dites « suivant » ou « effacer ».");continue}
-      if(!noteValide(a.n)){voxSay("« "+a.n.replace(".",",")+" » refusé : la note doit être entre 0 et 20.");continue}
+      {const v=+a.n,dc=Math.round((v-Math.floor(v))*100);if(!(v>=0&&v<=20)||![0,25,50,75].includes(dc)){voxSay("« "+a.n.replace(".",",")+" » refusé : une note va de 0 à 20, avec seulement ,25 ou ,5 ou ,75 après la virgule.");continue}}
       const el=I[vox.p];el.value=a.n.replace(".",",");el.dispatchEvent(new Event("input",{bubbles:true}));vox.p++;voxSay("")}
     else if(a.c==="skip"){if(vox.p<I.length)vox.p++}
     else if(a.c==="clear"){I.forEach(e=>{if(e.value!==""){e.value="";e.dispatchEvent(new Event("input",{bubbles:true}))}});vox.p=0;voxSay("Cases effacées pour cet élève.")}
@@ -690,10 +698,27 @@ function voxStart(){
   if(navigator.onLine===false){voxSay("La dictée vocale demande une connexion Internet.");return}
   vox.on=true;vox.fast=0;vox.heard="";voxSay("Je vous écoute : dites les notes, puis « suivant ».");voxListen()}
 function voxStop(){vox.on=false;const r=vox.rec;vox.rec=null;try{r&&r.stop()}catch(e){}voxSay("Dictée arrêtée.");voxPaint()}
+function voxBox(){return document.getElementById("voxt")}
+function voxBoxRun(){
+  const bx=voxBox();if(!bx)return;
+  const txt=bx.value,acts=voxParse(txt);
+  if(acts.length<vox.bap)vox.bap=acts.length;
+  const todo=acts.slice(vox.bap);vox.bap=acts.length;
+  vox.heard=txt.trim();
+  const hasNav=todo.some(a=>a.c==="next"||a.c==="prev"||a.c==="save"||a.c==="stop");
+  if(todo.length)vox.q=vox.q.then(()=>voxRun(todo)).then(()=>{if(hasNav){const b=voxBox();if(b){b.value="";vox.bap=0;vox.heard=""}voxPaint()}}).catch(()=>{});
+  voxPaint()}
 function voxMount(){
-  if(!VOXSR)return;const L=document.getElementById("list"),ng=L&&L.querySelector(".ng");if(!ng)return;
-  if(!document.getElementById("voxbar")){ng.insertAdjacentHTML("afterend",'<div id="voxbar" style="padding:2px 14px 8px"><button class="btnline" id="voxb" style="width:100%"></button><div class="s" id="voxs" role="status" style="margin-top:4px"></div><div class="s" id="voxh"></div><div class="s" style="margin-top:2px">Dites les notes dans l’ordre (Interro 1, Interro 2, Devoir, Compo) puis « suivant ». Autres mots : « vide » (case sans note), « précédent », « effacer », « enregistrer », « oui » / « non », « stop ».</div></div>');document.getElementById("voxb").onclick=()=>{vox.on?voxStop():voxStart()};document.getElementById("voxs").textContent=vox.msg||""}
-  vox.sid=null;voxSync();voxPaint()}
+  const L=document.getElementById("list");if(!L||!L.querySelector(".ng"))return;
+  let w=document.getElementById("voxwrap");
+  if(!w){
+    w=document.createElement("div");w.id="voxwrap";w.style.cssText="padding:6px 14px 2px";
+    w.innerHTML='<textarea id="voxt" rows="2" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="🎤 Dictée : touchez ici, puis le micro du clavier, et dites les notes puis « suivant »" style="width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px dashed var(--accent);border-radius:10px;background:var(--surface);color:inherit;resize:none"></textarea><div class="s" id="voxs" role="status" style="margin-top:4px"></div><div class="s" id="voxh" style="margin-top:2px"></div><details style="margin-top:4px"><summary class="s">Aide à la dictée</summary><div class="s" style="margin-top:4px">Dites les notes dans l’ordre (Interro 1, Interro 2, Devoir, Compo) puis « suivant ». Notes de 0 à 20 ; décimales : « virgule vingt-cinq », « virgule cinq », « virgule soixante-quinze ». Autres mots : « vide » (case sans note), « précédent », « effacer », « enregistrer ». Pour dicter sans Internet : réglages du téléphone, clavier Gboard, saisie vocale, reconnaissance vocale hors connexion, télécharger le français.</div></details>';
+    L.parentNode.insertBefore(w,L);
+    const bx=voxBox();vox.bap=0;let tm=null;
+    bx.addEventListener("input",()=>{clearTimeout(tm);tm=setTimeout(voxBoxRun,450)});
+    bx.addEventListener("focus",()=>{vox.on=true;voxPaint()});bx.addEventListener("blur",()=>{vox.on=false;voxPaint()})}
+  w.style.display="";vox.sid=null;voxSync();voxPaint()}
 /* une note valide : vide, ou un nombre de 0 à 20 (virgule ou point) ; tout le reste est refusé */
 const noteValide=s=>{const v=String(s??"").trim().replace(",",".");return v===""||(/^(\d+(\.\d*)?|\.\d+)$/.test(v)&&+v<=20)};
 const NOTE_MSG=v=>"La note « "+String(v).trim()+" » n’est pas valide : elle doit être comprise entre 0 et 20. Veuillez la corriger.";
