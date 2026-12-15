@@ -667,7 +667,7 @@ function voxPaint(){
 async function voxRun(acts){
   for(const a of acts){
     const I=voxSync();
-    if(a.c==="yes"||a.c==="no"){const d=document.getElementById("dlg3");if(d&&d.open){document.getElementById(a.c==="yes"?"cy":"cn").click();await voxSleep(450);vox.sid=null}continue}
+    if(a.c==="yes"||a.c==="no"){const d=document.getElementById("dlg3");if(d&&d.open){document.getElementById(a.c==="yes"?"cy":"cn").click();await voxSleep(160);vox.sid=null}continue}
     if(a.c==="stop"){voxStop();return}
     if(!I)continue;
     if(a.n!==undefined){
@@ -676,7 +676,7 @@ async function voxRun(acts){
       const el=I[vox.p];el.value=a.n.replace(".",",");el.dispatchEvent(new Event("input",{bubbles:true}));vox.p++;voxSay("")}
     else if(a.c==="skip"){if(vox.p<I.length)vox.p++}
     else if(a.c==="clear"){I.forEach(e=>{if(e.value!==""){e.value="";e.dispatchEvent(new Event("input",{bubbles:true}))}});vox.p=0;voxSay("Cases effacées pour cet élève.")}
-    else if(a.c==="next"||a.c==="prev"||a.c==="save"){const b=document.getElementById(a.c==="next"?"nx":a.c==="prev"?"pv2":"sv");if(b&&!b.disabled){b.click();await voxSleep(500);vox.sid=null;voxSync()}}
+    else if(a.c==="next"||a.c==="prev"||a.c==="save"){const b=document.getElementById(a.c==="next"?"nx":a.c==="prev"?"pv2":"sv");if(b&&!b.disabled){b.click();await voxSleep(140);vox.sid=null;voxSync()}}
     voxPaint()}
   voxPaint()}
 function voxHandle(t){vox.heard=String(t||"").trim();voxPaint();vox.q=vox.q.then(()=>voxRun(voxParse(t))).catch(()=>{})}
@@ -722,7 +722,7 @@ function voxMount(){
     w.innerHTML=(VOXSR&&!/\bEdg(A|iOS)?\//.test(navigator.userAgent)?'<button type="button" id="voxb" class="btnline" style="width:100%;margin-bottom:6px">🎤 Dicter les notes</button>':'')+'<textarea id="voxt" rows="2" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="🎤 Dictée : touchez ici, puis le micro du clavier, et dites les notes puis « suivant »" style="width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px dashed var(--accent);border-radius:10px;background:var(--surface);color:inherit;resize:none"></textarea><div class="s" id="voxs" role="status" style="margin-top:4px"></div><div class="s" id="voxh" style="margin-top:2px"></div><details style="margin-top:4px"><summary class="s">Aide à la dictée</summary><div class="s" style="margin-top:4px">Dites les notes dans l’ordre (Interro 1, Interro 2, Devoir, Compo) puis « suivant ». Notes de 0 à 20 ; décimales : « virgule vingt-cinq », « virgule cinq », « virgule soixante-quinze ». Autres mots : « vide » (case sans note), « précédent », « effacer », « enregistrer ». Le bouton « Dicter les notes » (Chrome, Safari) garde le micro ouvert d’un élève à l’autre : dites « stop » ou touchez-le pour arrêter. Sinon, touchez la zone et utilisez le micro du clavier. Pour dicter sans Internet avec le clavier : réglages du téléphone, clavier Gboard, saisie vocale, reconnaissance vocale hors connexion, télécharger le français.</div></details>';
     L.parentNode.insertBefore(w,L);
     const bx=voxBox();vox.bap=0;let tm=null;const vbt=document.getElementById("voxb");if(vbt)vbt.onclick=()=>{if(vox.rec){voxStop();return}try{bx.blur()}catch(e){}voxStart()};
-    bx.addEventListener("input",()=>{clearTimeout(tm);tm=setTimeout(voxBoxRun,450)});
+    bx.addEventListener("input",()=>{clearTimeout(tm);tm=setTimeout(voxBoxRun,260)});
     bx.addEventListener("focus",()=>{if(vox.rec)voxStop();vox.on=true;vox.mode=true;try{localStorage.setItem("sn_voxmode","1")}catch(e){}voxPaint()});bx.addEventListener("blur",()=>{vox.on=false;clearTimeout(tm);voxBoxRun();vox.q=vox.q.then(()=>{const b=voxBox();if(b&&document.activeElement!==b){b.value="";vox.bap=0;vox.heard=""}voxPaint()}).catch(()=>{});voxPaint()});
     if(!window.__voxFi){window.__voxFi=1;document.addEventListener("focusin",e=>{const t=e.target;if(t&&t.matches&&t.matches("#list input[data-f]")){vox.mode=false;try{localStorage.setItem("sn_voxmode","0")}catch(x){}}})}}
   w.style.display="";vox.sid=null;voxSync();voxPaint()}
