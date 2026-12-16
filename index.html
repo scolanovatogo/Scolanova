@@ -1067,7 +1067,7 @@ function bulPDF(C,p,all){
   return doc;
 }
 function anneeSco(){const d=new Date(),y=d.getFullYear(),a=d.getMonth()>=8?y:y-1;return a+"-"+(a+1)}
-const sst={c:"",p:"",v:"s"};
+const sst={c:"",p:"",v:"s",seuil:5};
 function bulLayout(rows){const g=[[],[],[]];rows.forEach(r=>g[r.g].push(r));const o=[...g[0]];while(o.length<7)o.push({pad:1});[g[1],g[2]].forEach(a=>{if(!a.length)return;o.push({sp:1});o.push(...a)});while(o.length<13)o.push({pad:1});return o}
 const LV=S=>({ac:["Admis de la composition",S.ac,10],jc:["Ajournés de la composition",S.jc,10],ap:["Admis de la période",S.ad,S.thr],jp:["Ajournés de la période",S.aj,S.thr]});
 function reusRows(l,thr){const f=sx=>{const L=sx?l.filter(r=>r.e.sexe===sx):l,n=L.length,ok=L.filter(r=>r.ref>=thr).length;return[n,ok,n-ok,n?ok/n*100:0,n?(n-ok)/n*100:0]},R=[f("Féminin"),f("Masculin"),f()],pc=x=>(Math.round(x*100)/100).toFixed(2).replace(".",",")+"%";return[["Composants",...R.map(x=>x[0]),...R.map(x=>x[0])],["Ont la moy. / Pas de moy.",...R.map(x=>x[1]),...R.map(x=>x[2])],["Pourcentage",...R.map(x=>pc(x[3])),...R.map(x=>pc(x[4]))]]}
@@ -1474,21 +1474,58 @@ function edtPDF(kind){
   }
   return doc;
 }
+/* Notes incomplètes d’une période : 4 notes par matière (Interro 1, Interro 2, Devoir, Compo). Un élève en « abandon de période » est compté parmi les absents dans les statistiques. */
+const NB_F=["i1","i2","dv","cp"],NB_L={i1:"Interro 1",i2:"Interro 2",dv:"Devoir",cp:"Compo"};
+const abSet=(cl,p)=>new Set((((db.abP||{})[cl]||{})[p])||[]);
+function abSetOn(cl,p,id,on){db.abP=db.abP||{};const m=db.abP[cl]=db.abP[cl]||{};const a=new Set(m[p]||[]);on?a.add(id):a.delete(id);m[p]=[...a];save()}
+function incompl(C,p){
+  const mats=db.matieres.filter(m=>m.niveau===C.niveau),AB=abSet(C.classe,p);
+  return db.eleves.filter(e=>e.classe===C.classe).sort(ENT.eleves.sort).filter(e=>!(((e.transfert||{})[p]||{}).mg!=null&&nn(e.transfert[p].mg)!=null)).map(e=>{
+    const miss=[];let n=0;mats.forEach(m=>{const x=getN(e.id,m.matiere,p)||{};NB_F.forEach(f=>{if(nn(x[f])!==null)n++;else miss.push({m:m.matiere,f})})});
+    return{e,n,tot:mats.length*4,miss,ab:AB.has(e.id)}}).filter(r=>r.miss.length)}
+function incBody(C,p){
+  const T=Math.max(0,Math.min(99,Math.round(+sst.seuil>=0?+sst.seuil:5))),all=incompl(C,p);
+  const few=all.filter(r=>r.miss.length<=T),many=all.filter(r=>r.miss.length>T);
+  const det=r=>{const g={};r.miss.forEach(x=>(g[x.m]=g[x.m]||[]).push(NB_L[x.f]));return Object.keys(g).map(m=>esc(m)+" ("+g[m].join(", ")+")").join(" ; ")};
+  const card=(r,ab)=>`<div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0"><div><b>${esc((r.e.nom||"").toUpperCase()+" "+(r.e.prenom||""))}</b>${r.ab?' <span class="s">· en abandon pour cette période</span>':""}</div><div class="s">${r.n} note(s) sur ${r.tot} · <b>${r.miss.length} manquante(s)</b></div><div class="s" style="padding:4px 0">${det(r)}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btnline" data-cp="${r.e.id}">Compléter les notes</button>${ab?(r.ab?`<button type="button" class="btnline" data-un="${r.e.id}">Annuler l’abandon</button>`:`<button type="button" class="btnline" data-ab="${r.e.id}">Mettre en abandon</button>`):""}</div></div>`;
+  return`<div class="s" style="padding:4px 0 8px">Chaque matière compte 4 notes (Interro 1, Interro 2, Devoir, Compo). Un élève « en abandon » est ajouté aux absents dans les statistiques : il n’est plus compté parmi les composants et ses résultats ne sont pas pris en compte dans les pourcentages.</div>
+  <label class="s">Notes manquantes au plus : <input id="nseuil" type="number" min="0" max="99" value="${T}" style="width:64px"></label>
+  <div class="s" style="padding:12px 0 2px;font-size:15px"><b>Notes manquantes à compléter (${few.length})</b></div>
+  <div class="s">Il manque de 1 à ${T} notes.</div>${few.length?few.map(r=>card(r,false)).join(""):'<div class="s" style="padding:6px 0">Aucun élève.</div>'}
+  <div class="s" style="padding:14px 0 2px;font-size:15px"><b>Élèves avec très peu de notes (${many.length})</b></div>
+  <div class="s">Il manque plus de ${T} notes : vous pouvez compléter les notes ou mettre l’élève en abandon pour cette période.</div>${many.length?many.map(r=>card(r,true)).join(""):'<div class="s" style="padding:6px 0">Aucun élève.</div>'}`}
+function incDialog(C,p,id){
+  const e=db.eleves.find(x=>x.id===id),r=incompl(C,p).find(x=>x.e.id===id);if(!e||!r)return;
+  const g={};r.miss.forEach(x=>(g[x.m]=g[x.m]||[]).push(x.f));
+  const d=document.createElement("dialog");d.style.cssText="max-width:380px;width:92vw;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:16px";
+  d.innerHTML=`<b>${esc((e.nom||"").toUpperCase()+" "+(e.prenom||""))}</b><div class="s">${esc(p)} — notes de 0 à 20, laissez vide ce qui reste manquant.</div><div id="icb" style="max-height:55vh;overflow:auto;margin:8px 0">${Object.keys(g).map(m=>`<div style="padding:6px 0"><b>${esc(m)}</b><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${g[m].map(f=>`<label class="s" style="flex:1 1 40%">${NB_L[f]}<input data-m="${esc(m)}" data-f="${f}" inputmode="decimal" style="width:100%"></label>`).join("")}</div></div>`).join("")}</div><div id="icm" class="s" style="color:var(--accent)"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btnline" id="ic_n">Annuler</button><button type="button" class="btnline" id="ic_y" style="background:var(--accent);color:var(--on-accent)">Enregistrer</button></div>`;
+  document.body.appendChild(d);const close=()=>{d.close();d.remove()};
+  d.querySelector("#ic_n").onclick=close;d.oncancel=close;
+  d.querySelector("#ic_y").onclick=()=>{const ins=[...d.querySelectorAll("input[data-f]")],bad=ins.find(i=>!noteValide(i.value));
+    if(bad){d.querySelector("#icm").textContent=NOTE_MSG(bad.value);bad.focus();return}
+    ins.forEach(i=>{const v=i.value.trim().replace(",",".");if(v==="")return;let n=getN(id,i.dataset.m,p);if(!n){n={e:id,m:i.dataset.m,p:p,i1:"",i2:"",dv:"",cp:""};db.notes.push(n)}n[i.dataset.f]=v});
+    save();close();renderStats()};
+  d.showModal()}
+function incBind(C,p){
+  const L=$("#list"),n=$("#nseuil");if(n)n.onchange=()=>{sst.seuil=n.value;renderStats()};
+  L.querySelectorAll("[data-cp]").forEach(b=>b.onclick=()=>incDialog(C,p,+b.dataset.cp));
+  L.querySelectorAll("[data-ab]").forEach(b=>b.onclick=async()=>{const e=db.eleves.find(x=>x.id===+b.dataset.ab);if(!await confirmUI("Mettre "+(e?(e.nom||"").toUpperCase()+" "+(e.prenom||""):"cet élève")+" en abandon pour le "+p+" ?\nIl sera ajouté aux absents dans les statistiques.","Mettre en abandon"))return;abSetOn(C.classe,p,+b.dataset.ab,true);renderStats()});
+  L.querySelectorAll("[data-un]").forEach(b=>b.onclick=()=>{abSetOn(C.classe,p,+b.dataset.un,false);renderStats()})}
 function statData(C,p){
   const ps=PERS(C),ix=ps.indexOf(p),last=ix>=1&&ix===ps.length-1;
   const els=db.eleves.filter(e=>e.classe===C.classe).sort(ENT.eleves.sort),mats=db.matieres.filter(m=>m.niveau===C.niveau);
   const Ds=ps.map(pp=>bulData(C,pp));
   const B=[[18,21,"Notes ≥18"],[15,18,"15≤ Notes <18"],[10,15,"10≤ Notes <15"],[6,10,"6≤ Notes <10"],[0,6,"00≤ Notes <06"]];
-  const cp=(e,m)=>nn((getN(e.id,m,p)||{}).cp);
+  const AB=abSet(C.classe,p),cp=(e,m)=>AB.has(e.id)?null:nn((getN(e.id,m,p)||{}).cp);
   const cols=mats.map(m=>{const g={};["Masculin","Féminin"].forEach(sx=>{const L=els.filter(e=>e.sexe===sx),v=L.map(e=>cp(e,m.matiere)).filter(x=>x!=null);g[sx]={eff:L.length,comp:v.length,abs:L.length-v.length,b:B.map(r=>v.filter(x=>x>=r[0]&&x<r[1]).length)}});
     const a=els.map(e=>cp(e,m.matiere)).filter(x=>x!=null);return{m:m.matiere,g,mx:a.length?Math.max(...a):null,mn:a.length?Math.min(...a):null,av:a.length?a.reduce((s,x)=>s+x,0)/a.length:null}});
-  const rows=els.map(e=>{const mg=Ds.map(d=>d.rows.find(r=>r.id===e.id).mg),av=mg.filter(v=>v!=null);return{e,ref:last?(av.length?av.reduce((s,x)=>s+x,0)/av.length:null):mg[ix]}});
+  const rows=els.map(e=>{const mg=Ds.map(d=>d.rows.find(r=>r.id===e.id).mg),av=mg.filter(v=>v!=null);return{e,ref:AB.has(e.id)?null:last?(av.length?av.reduce((s,x)=>s+x,0)/av.length:null):mg[ix]}});
   const a=rows.filter(r=>r.ref!=null).sort((x,y)=>y.ref-x.ref);a.forEach((r,i)=>{r.rk=i&&Math.round(a[i-1].ref*100)===Math.round(r.ref*100)?a[i-1].rk:i+1});
   const thr=last?+C.passage:10;
   const KC=coefTot(mats),cr=els.map(e=>{let s=0,k=0;mats.forEach(m=>{const v=cp(e,m.matiere);if(v!=null){s+=v*+m.coef;k++}});return{e,ref:k&&KC?s/KC:null}}).filter(r=>r.ref!=null).sort((x,y)=>y.ref-x.ref);cr.forEach((r,i)=>{r.rk=i&&Math.round(cr[i-1].ref*100)===Math.round(r.ref*100)?cr[i-1].rk:i+1});
   const exF=(l,f)=>{if(!l.length)return null;const v=f(...l.map(r=>r.ref)),w=l.filter(r=>Math.round(r.ref*100)===Math.round(v*100));return{v,n:w.map(r=>(r.e.nom||"").toUpperCase()+" "+(r.e.prenom||"")).join(" ; ")}};
   const ext={mx:exF(a,Math.max),mn:exF(a,Math.min)};
-  return{els,cols,B,thr,last,ext,per:a,cmp:cr,ac:cr.filter(r=>r.ref>=10),jc:cr.filter(r=>r.ref<10),ad:a.filter(r=>r.ref>=thr),aj:a.filter(r=>r.ref<thr)};
+  return{els,cols,B,thr,last,ext,nab:els.filter(e=>AB.has(e.id)).length,per:a,cmp:cr,ac:cr.filter(r=>r.ref>=10),jc:cr.filter(r=>r.ref<10),ad:a.filter(r=>r.ref>=thr),aj:a.filter(r=>r.ref<thr)};
 }
 function statRows(S){
   const SX=["Masculin","Féminin"],two=(l,f)=>({l,v:S.cols.flatMap(c=>SX.map(sx=>f(c.g[sx])))}),one=(l,f)=>({l,s:1,v:S.cols.map(f)});
@@ -1580,10 +1617,12 @@ function renderStats(){
   const on="background:var(--accent);color:var(--on-accent)",chip=(k,t)=>`<button class="btnline" data-v="${k}" style="flex:1 1 40%;${sst.v===k?on:""}">${t}</button>`;
   let body;
   if(sst.v==="s"){const R=statRows(S);body=`<div class="stwrap"><table class="st"><thead><tr><th class="corner" rowspan="2">Matière</th>${S.cols.map((c,i)=>`<th colspan="2" class="k${i%6} gs">${esc(c.m)}</th>`).join("")}</tr><tr>${S.cols.map((c,i)=>`<th class="k${i%6} gs">G</th><th class="k${i%6}">F</th>`).join("")}</tr></thead><tbody>${R.map(r=>`<tr><td class="l">${esc(r.l)}</td>${r.v.map((x,j)=>`<td class="k${(r.s?j:j>>1)%6}${r.s||j%2===0?" gs":""}"${r.s?' colspan="2"':""}>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div><div class="s" style="padding-top:6px">G = garçons, F = filles. Chaque matière a sa couleur (garçons et filles ensemble). La première colonne et les deux premières lignes restent affichées quand vous faites glisser le tableau. Statistiques de la composition.</div>${abandonsHTML(C)}${reusT("Réussite et échec — composition seule (compos × coefficients, seuil 10)",S.cmp,10)}${reusT("Réussite et échec — moyenne de la période (seuil "+fm(S.thr)+")",S.per,S.thr)}${extHTML(S)}`}
+  else if(sst.v==="n"){body=incBody(C,sst.p)}
   else{const V=LV(S)[sst.v],l=V[1];body=`<div class="s" style="padding:4px 0 8px">${V[0]} : ${l.length} sur ${S.els.length} · seuil ${fm(V[2])}</div><div style="overflow-x:auto"><table class="st"><thead><tr><th>N°</th><th>Nom et prénoms</th><th>Sexe</th><th>Moyenne</th><th>Rang</th></tr></thead><tbody>${l.map((r,i)=>`<tr><td>${i+1}</td><td class="l">${esc(r.e.nom.toUpperCase()+" "+r.e.prenom)}</td><td>${esc(r.e.sexe)}</td><td>${fm(r.ref)}</td><td>${ord(r.rk)}</td></tr>`).join("")||'<tr><td colspan="5">Aucun élève</td></tr>'}</tbody></table></div>`}
-  L.innerHTML=`<li class="bul stz" style="padding:12px 14px"><div class="nav2" style="padding:0 0 10px;flex-wrap:wrap;gap:6px">${chip("s","Statistiques")}${chip("ac","Admis compo")}${chip("jc","Ajournés compo")}${chip("ap","Admis période")}${chip("jp","Ajournés période")}</div>${body}<div class="nav2" style="padding:10px 0 0"><button class="btnline" id="spdf">PDF</button><button class="btnline" id="sfm">Fermer</button></div><div class="s" id="smsg" role="status" style="padding-top:6px"></div></li>`;
+  L.innerHTML=`<li class="bul stz" style="padding:12px 14px"><div class="nav2" style="padding:0 0 10px;flex-wrap:wrap;gap:6px">${chip("s","Statistiques")}${chip("n","Notes incomplètes")}${chip("ac","Admis compo")}${chip("jc","Ajournés compo")}${chip("ap","Admis période")}${chip("jp","Ajournés période")}</div>${body}<div class="nav2" style="padding:10px 0 0"><button class="btnline" id="spdf">PDF</button><button class="btnline" id="sfm">Fermer</button></div><div class="s" id="smsg" role="status" style="padding-top:6px"></div></li>`;
   {const w=L.querySelector(".stwrap"),r1=w&&w.querySelector("thead tr");if(r1)w.style.setProperty("--h1",r1.offsetHeight+"px")}
   L.querySelectorAll("[data-v]").forEach(b=>b.onclick=()=>{sst.v=b.dataset.v;renderStats()});
+  if(sst.v==="n")incBind(C,sst.p);
   $("#sfm").onclick=()=>{tab="accueil";render();scrollTo(0,0)};$("#spdf").onclick=()=>saveDoc(statPDF(C,sst.p,sst.v),"Stats-"+sst.v+"-"+C.classe+"-"+sst.p+".pdf",t=>{$("#smsg").textContent=t});
 }
 function statPDF(C,p,v){
@@ -1591,7 +1630,7 @@ function statPDF(C,p,v){
   const J=window.jspdf&&window.jspdf.jsPDF;if(!J||!window.snPdfOK())return null;
   const S=statData(C,p),E=db.etab,doc=new J({unit:"mm",format:"a4",orientation:v==="s"?"l":"p"}),W=doc.internal.pageSize.getWidth();
   doc.setFont("times","bold").setFontSize(10).text([E.nom||"","Année scolaire "+anneeSco()],W/2,12,{align:"center"});
-  const t=v==="s"?"Statistiques de la composition du "+p+" — Classe : "+C.classe:LV(S)[v][0]+" — "+p+" — Classe : "+C.classe+" (seuil "+fm(LV(S)[v][2])+")";
+  const t=v==="n"?"Notes incomplètes — "+p+" — Classe : "+C.classe:v==="s"?"Statistiques de la composition du "+p+" — Classe : "+C.classe:LV(S)[v][0]+" — "+p+" — Classe : "+C.classe+" (seuil "+fm(LV(S)[v][2])+")";
   doc.setFontSize(11).text(t,W/2,24,{align:"center"});
   const st={font:"times",fontStyle:"bold",fontSize:7.5,cellPadding:1,lineColor:0,lineWidth:.2,textColor:0,halign:"center",fillColor:255};
   if(v==="s"){const R=statRows(S);
@@ -1601,6 +1640,7 @@ function statPDF(C,p,v){
       body:R.map(r=>[r.l,...r.v.map(x=>r.s?{content:String(x),colSpan:2}:String(x))])});
     const rt=(t,l,th)=>{const y=doc.lastAutoTable.finalY+9;doc.setFont("times","bold").setFontSize(9).text(t,8,y-2);doc.autoTable({headStyles:{fillColor:[31,78,160],textColor:255},alternateRowStyles:{fillColor:[219,231,251]},startY:y,theme:"grid",styles:{...st,fontSize:8},margin:{left:8,right:8},tableWidth:170,columnStyles:{0:{halign:"left",cellWidth:44}},head:[["",{content:"RÉUSSITE",colSpan:3},{content:"ÉCHEC",colSpan:3}],["","Fille","Garçon","Total","Fille","Garçon","Total"]],body:reusRows(l,th).map(r=>r.map(String))})};
     rt("Réussite et échec — composition seule (seuil 10)",S.cmp,10);rt("Réussite et échec — moyenne de la période (seuil "+fm(S.thr)+")",S.per,S.thr);xt(doc,S,st)}
+  else if(v==="n"){const l=incompl(C,p);doc.autoTable({headStyles:{fillColor:[31,78,160],textColor:255},alternateRowStyles:{fillColor:[219,231,251]},startY:29,theme:"grid",styles:{...st,fontSize:8},margin:{left:10,right:10},columnStyles:{1:{halign:"left"},4:{halign:"left"}},head:[["N°","Nom et prénoms","Notes","Manquantes","Détail"]],body:l.map((r,i)=>{const g={};r.miss.forEach(x=>(g[x.m]=g[x.m]||[]).push(NB_L[x.f]));return[i+1,(r.e.nom||"").toUpperCase()+" "+(r.e.prenom||"")+(r.ab?" (abandon)":""),r.n+"/"+r.tot,r.miss.length,Object.keys(g).map(m=>m+" ("+g[m].join(", ")+")").join(" ; ")]})})}
   else{const l=LV(S)[v][1];
     doc.autoTable({headStyles:{fillColor:[31,78,160],textColor:255},alternateRowStyles:{fillColor:[219,231,251]},startY:29,theme:"grid",styles:{...st,fontSize:9},margin:{left:12,right:12},columnStyles:{1:{halign:"left"}},head:[["N°","Nom et prénoms","Sexe","Moyenne","Rang"]],body:l.map((r,i)=>[i+1,r.e.nom.toUpperCase()+" "+r.e.prenom,r.e.sexe,fm(r.ref),ord(r.rk)])})}
   return doc;
@@ -3016,7 +3056,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-16-rech";
+var SN_BUILD="2026-12-16-notes";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){return fetch(location.pathname,{cache:"reload"}).catch(function(){})}).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
