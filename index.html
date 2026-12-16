@@ -2995,7 +2995,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-16-fiche";
+var SN_BUILD="2026-12-16-bio";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){return fetch(location.pathname,{cache:"reload"}).catch(function(){})}).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
@@ -3065,7 +3065,7 @@ async function create(){
   open=true;const l=lic(),b=await bioOK(),q=frame('<h2 style="margin:0 0 6px">Créez votre mot de passe personnel</h2><div class="s" style="margin-bottom:10px">Ce mot de passe protège l’application sur cet appareil. Il sera demandé quand vous revenez après un moment d’inactivité ('+DELAI_MIN+' min). Il reste sur cet appareil.</div><label>Mot de passe ('+MIN_PW+' caractères minimum)</label><input id="v1" type="password" autocomplete="new-password"><label>Confirmez le mot de passe</label><input id="v2" type="password" autocomplete="new-password">'+(b?'<label style="display:flex;gap:8px;align-items:center;margin:4px 0 10px"><input id="vb" type="checkbox" style="width:auto;margin:0" checked> Déverrouiller aussi avec l’empreinte / le visage de l’appareil</label>':'')+'<div class="err" id="ve" role="alert"></div><div class="btns"><button type="button" id="vok">Enregistrer</button></div>');
   const e=t=>q("#ve").textContent=t;
   q("#vok").onclick=async()=>{if(busy)return;const a=q("#v1").value,c=q("#v2").value;if(a.length<MIN_PW)return e("Au moins "+MIN_PW+" caractères.");if(a!==c)return e("Les deux mots de passe sont différents.");busy=true;try{const s=rnd(16),o={id:ens()?"ens":(l&&l.id||""),t:tok(),n:ens()?((typeof db!=="undefined"&&db.etab&&db.etab.nom)||""):"",s:b64(s),h:await hash(a,s)};
-    if(b&&q("#vb")&&q("#vb").checked){try{const cr=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:"ScolaNova"},user:{id:rnd(16),name:o.id||"utilisateur",displayName:(l&&l.nom)||"ScolaNova"},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required"},timeout:60000}});if(cr)o.c=b64(cr.rawId)}catch(x){}}
+    if(b&&q("#vb")&&q("#vb").checked){try{const cr=await bioC({publicKey:{challenge:rnd(32),rp:{name:"ScolaNova"},user:{id:rnd(16),name:o.id||"utilisateur",displayName:(l&&l.nom)||"ScolaNova"},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required"},timeout:60000}});if(cr)o.c=b64(cr.rawId)}catch(x){}}
     put(o);unlock();if(ens()&&window.ensActivated)window.ensActivated()}catch(x){e("Une erreur est survenue. Réessayez.")}busy=false};
   q("#v1").focus()}
 async function ask(){
@@ -3073,7 +3073,7 @@ async function ask(){
   const e=t=>q("#ve").textContent=t;
   const go=async()=>{if(busy)return;busy=true;try{const h=await hash(q("#v1").value,ub(cfg.s));if(h===cfg.h){if(q("#vact")&&q("#vact").checked)await bioCreer(cfg);unlock()}else{e("Mot de passe incorrect.");q("#v1").value=""}}catch(x){e("Erreur. Réessayez.")}busy=false};
   q("#vok").onclick=go;q("#v1").onkeydown=ev=>{if(ev.key==="Enter")go()};
-  if(b){const bio=async()=>{try{const r=await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:"public-key",id:ub(cfg.c)}],userVerification:"required",timeout:60000}});if(r)unlock()}catch(x){}};q("#vbio").onclick=bio;bio()}
+  if(b){const bio=async()=>{try{const r=await bioG({publicKey:{challenge:rnd(32),allowCredentials:[{type:"public-key",id:ub(cfg.c)}],userVerification:"required",timeout:60000}});if(r)unlock()}catch(x){}};q("#vbio").onclick=bio;bio()}
   if(!cfg.c)bioProposer(cfg,q);
   q("#vf").onclick=async()=>{if(ens())return e("Demandez un nouveau lien à l’administration de l’établissement.");ov.style.display="none";try{if(window.seDeconnecter)await window.seDeconnecter()}catch(x){}if(ov)ov.style.display="";};
   q("#v1").focus()}
@@ -3086,8 +3086,16 @@ function tick(){try{
   if(!open&&Date.now()-last>DELAI_MIN*6e4)ask();
   else if(!open&&!tick.init){tick.init=1;ask()}
 }catch(x){}}
-async function bioCreer(cfg){try{const l=lic(),cr=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:"ScolaNova"},user:{id:rnd(16),name:cfg.id||"utilisateur",displayName:(l&&l.nom)||"ScolaNova"},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required"},timeout:60000}});if(cr){cfg.c=b64(cr.rawId);put(cfg)}}catch(x){}}
-async function bioLire(cfg){try{return !!await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:"public-key",id:ub(cfg.c)}],userVerification:"required",timeout:60000}})}catch(x){return false}}
+/* Message d’explication affiché avant la demande d’empreinte / de schéma du téléphone (la fenêtre système, elle, affiche l’adresse du site et ne peut pas être modifiée) */
+function bioHide(){const n=document.getElementById("sn_bio");if(n){clearTimeout(n._t);n.style.display="none"}}
+async function bioGo(t,fn){try{let n=document.getElementById("sn_bio");if(!n){n=document.createElement("div");n.id="sn_bio";n.setAttribute("role","status");n.style.cssText="position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:2147483600;padding:12px 14px;border-radius:12px;background:#1f4ea0;color:#fff;font:600 14px/1.4 system-ui,sans-serif;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.3)";document.body.appendChild(n)}
+    n.textContent=t;n.style.display="block";clearTimeout(n._t);n._t=setTimeout(bioHide,20000)}catch(e){}
+  await new Promise(r=>setTimeout(r,1100));
+  try{return await fn()}finally{bioHide()}}
+function bioC(o){return bioGo("ScolaNova Togo va activer l’empreinte, le visage ou le schéma sur cet appareil. Confirmez dans la fenêtre qui va s’afficher.",()=>navigator.credentials.create(o))}
+function bioG(o){return bioGo("ScolaNova Togo va vérifier votre identité. Confirmez avec votre empreinte, votre visage ou votre schéma dans la fenêtre qui va s’afficher.",()=>navigator.credentials.get(o))}
+async function bioCreer(cfg){try{const l=lic(),cr=await bioC({publicKey:{challenge:rnd(32),rp:{name:"ScolaNova"},user:{id:rnd(16),name:cfg.id||"utilisateur",displayName:(l&&l.nom)||"ScolaNova"},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required"},timeout:60000}});if(cr){cfg.c=b64(cr.rawId);put(cfg)}}catch(x){}}
+async function bioLire(cfg){try{return !!await bioG({publicKey:{challenge:rnd(32),allowCredentials:[{type:"public-key",id:ub(cfg.c)}],userVerification:"required",timeout:60000}})}catch(x){return false}}
 async function bioProposer(cfg,q){if(!(await bioOK())||!q("#v1"))return false;if(cfg.c){const bt=document.createElement("button");bt.type="button";bt.id="vbio";bt.textContent="Empreinte / visage";q("#vok").after(bt);return true}const lb=document.createElement("label");lb.style.cssText="display:flex;gap:8px;align-items:center;margin:4px 0 10px";lb.innerHTML='<input id="vact" type="checkbox" style="width:auto;margin:0"> Activer l’empreinte / le visage sur cet appareil';q("#ve").before(lb);return false}
 window.adminCodeAsk=function(cb,force,msg){const cfg=get();if(!cfg||ens()||(!force&&Date.now()<okUntil)){cb();return}
   const q=frame('<h2 style="margin:0 0 6px">Code administrateur</h2><div class="s" style="margin-bottom:10px">'+(msg||"Saisissez votre mot de passe personnel pour ajouter ou modifier un élève.")+'</div><input id="v1" type="password" autocomplete="current-password"><div class="err" id="ve" role="alert"></div><div class="btns"><button type="button" id="vok">Valider</button><button type="button" id="vno">Annuler</button></div>');
