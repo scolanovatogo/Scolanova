@@ -137,6 +137,22 @@ P.rect=function(x,y,w,h,st){
   st=(st||"S").toUpperCase();var op=st==="F"?"f":(st==="FD"||st==="DF")?"B":"S";
   this._pg().push((this.lw*K).toFixed(3)+" w "+this._rg(this.dc)+" RG "+this._rg(this.fc)+" rg "+(x*K).toFixed(2)+" "+((this.H-y-h)*K).toFixed(2)+" "+(w*K).toFixed(2)+" "+(h*K).toFixed(2)+" re "+op);return this};
 P.line=function(x1,y1,x2,y2){this._pg().push((this.lw*K).toFixed(3)+" w "+this._rg(this.dc)+" RG "+(x1*K).toFixed(2)+" "+((this.H-y1)*K).toFixed(2)+" m "+(x2*K).toFixed(2)+" "+((this.H-y2)*K).toFixed(2)+" l S");return this};
+/* Symboles ≤ et ≥ absents de la police : on trace « < » ou « > » avec une barre dessous ; flèches converties */
+(function(){var T=P.text,W=P._w,SYM=/[≤≥]/;
+P._w=function(t){return W.call(this,String(t).replace(/≤/g,"<").replace(/≥/g,">").replace(/→/g,"->").replace(/←/g,"<-"))};
+P.text=function(t,x,y,o){o=o||{};var self=this,lines=Array.isArray(t)?t.map(String):String(t==null?"":t).split("\n");
+  lines=lines.map(function(l){return l.replace(/→/g,"->").replace(/←/g,"<-")});
+  if(!lines.some(function(l){return SYM.test(l)}))return T.call(this,lines,x,y,o);
+  if(o.maxWidth){var a=[];lines.forEach(function(l){a=a.concat(self.splitTextToSize(l,o.maxWidth))});lines=a}
+  var lh=this.fs*LH*PT,al=o.align||"left";
+  lines.forEach(function(ln,i){var yy=y+i*lh,xx=x;if(al==="center")xx=x-self._w(ln)/2;else if(al==="right")xx=x-self._w(ln);var cx=xx;
+    ln.split(/([≤≥])/).forEach(function(sg){if(!sg)return;
+      if(sg==="≤"||sg==="≥"){var ch=sg==="≤"?"<":">",w=self._w(ch);T.call(self,ch,cx,yy,{});
+        var ly=yy+self.fs*PT*0.09,lw=Math.max(0.3,self.fs*0.045);
+        self._pg().push(lw.toFixed(3)+" w "+self._rg(self.tc)+" RG "+((cx+w*0.14)*K).toFixed(2)+" "+((self.H-ly)*K).toFixed(2)+" m "+((cx+w*0.86)*K).toFixed(2)+" "+((self.H-ly)*K).toFixed(2)+" l S");cx+=w}
+      else{T.call(self,sg,cx,yy,{});cx+=self._w(sg)}})});
+  return this};
+})();
 P.addImage=function(d,fmt,x,y,w,h){
   var url=String(d||""),src=/^data:image\/jpe?g/i.test(url)?url:(window.LOGOJ&&window.LOGOJ[url]);if(!src)return this;
   var u8=b64(src.split(",")[1]),inf=jpegInfo(u8);if(!inf)return this;
@@ -361,7 +377,7 @@ const ENT={
  profs:{h:"Professeurs",one:"un professeur",lead:"Pour chaque professeur : le niveau, la matière, puis les classes où il intervient.",need:()=>db.matieres.length?"":"Créez d’abord les matières.",
   title:r=>esc(r.nom),sub:r=>esc(grp(r.ens)||"Aucun enseignement")+(r.titulaire?" · titulaire "+esc(r.titulaire):"")+(r.code?" · code "+esc(r.code):""),sort:(a,b)=>a.nom.localeCompare(b.nom)},
  eleves:{h:"Élèves",one:"un élève",lead:"Saisie un par un, ou en collant une liste.",need:()=>db.classes.length?"":"Créez d’abord au moins une classe.",
-  f:[{k:"nom",l:"Nom",t:"text",req:1},{k:"prenom",l:"Prénoms",t:"text",req:1},{k:"sexe",l:"Sexe",t:"sel",o:()=>["Masculin","Féminin"],req:1},{k:"statut",l:"Statut",t:"sel",o:()=>["Nouveau","Redoublant"],req:1},{k:"classe",l:"Classe",t:"sel",o:cls,req:1},{k:"naissance",l:"Date de naissance",t:"date"}],
+  f:[{k:"nom",l:"Nom",t:"text",req:1},{k:"prenom",l:"Prénoms",t:"text",req:1},{k:"sexe",l:"Sexe",t:"sel",o:()=>["Masculin","Féminin"],req:1},{k:"statut",l:"Statut",t:"sel",o:()=>["Nouveau","Redoublant"],req:1},{k:"classe",l:"Classe",t:"sel",o:cls,req:1},{k:"naissance",l:"Date de naissance",t:"date"},{k:"inscDate",l:"Date d’inscription",t:"date"},{k:"inscClasse",l:"Classe d’inscription",t:"text"}],
   title:r=>esc(r.nom.toUpperCase())+" "+esc(r.prenom),sub:r=>esc(["Matricule "+(matriculeAffiche(r.matricule)||"—"),r.classe,r.sexe,r.statut].join(", ")),sort:(a,b)=>a.nom.localeCompare(b.nom)||a.prenom.localeCompare(b.prenom)}
 };
 ENT.menu={h:"Menu",lead:"Choisissez une rubrique.",need:()=>""};
@@ -423,7 +439,7 @@ function render(){
   rows.sort(E.sort);
   if(tab!==lastTab){selMode=false;selIds.clear();lastTab=tab}
   $("#tools").insertAdjacentHTML("beforeend",selMode?`<div class="nav2" style="gap:6px;flex-wrap:wrap;width:100%"><button class="btnline" id="sall">Tout (${rows.length})</button><button class="btnline" id="sdel" style="${selIds.size?"":"opacity:.5"}">Supprimer (${selIds.size})</button><button class="btnline" id="scan">Annuler</button></div>`:`<button class="btnline" id="selb">Sélectionner</button>`);
-  $("#list").innerHTML=(need?`<li class="hint">${need}</li>`:"")+(rows.length?rows.map((r,i)=>`<li><button class="row" data-id="${r.id}"><span class="num">${selMode?(selIds.has(r.id)?"☑":"☐"):i+1}</span><span class="txt"><div class="t">${E.title(r)}</div><div class="s">${E.sub(r)}</div></span></button></li>`).join(""):(need||(tab==="eleves"&&q.trim()&&(db.archives||[]).some(a=>(a.nom+" "+a.prenom).toLowerCase().includes(q.trim().toLowerCase()))))?"":`<li class="empty">Rien à afficher. Touchez « Ajouter » pour créer ${E.one}.</li>`);
+  $("#list").innerHTML=(need?`<li class="hint">${need}</li>`:"")+(rows.length?rows.map((r,i)=>`<li><button class="row" data-id="${r.id}"><span class="num">${selMode?(selIds.has(r.id)?"☑":"☐"):i+1}</span><span class="txt"><div class="t">${E.title(r)}</div><div class="s">${E.sub(r)}</div></span></button>${tab==="eleves"&&!selMode?`<button type="button" class="btnline" data-fiche="${r.id}" style="margin:2px 0 8px 14px;padding:4px 14px">Fiche</button>`:""}</li>`).join(""):(need||(tab==="eleves"&&q.trim()&&(db.archives||[]).some(a=>(a.nom+" "+a.prenom).toLowerCase().includes(q.trim().toLowerCase()))))?"":`<li class="empty">Rien à afficher. Touchez « Ajouter » pour créer ${E.one}.</li>`);
   if(tab==="eleves")$("#list").insertAdjacentHTML("beforeend",archSection());
   $("#add").style.display=need||selMode?"none":"";
   if($("#selb"))$("#selb").onclick=()=>{selMode=true;render()};if($("#scan"))$("#scan").onclick=()=>{selMode=false;selIds.clear();render()};if($("#sall"))$("#sall").onclick=()=>{const all=rows.every(r=>selIds.has(r.id));rows.forEach(r=>all?selIds.delete(r.id):selIds.add(r.id));render()};if($("#sdel"))$("#sdel").onclick=()=>delBatch(rows);
@@ -504,6 +520,8 @@ $("#form").addEventListener("submit",async e=>{
     else{const n=fd.get("niveau");if(!n)return err("Choisissez un niveau.");db.classes.push({id:db.seq++,classe:nextName(n),niveau:n,cycle:cyc(n),passage:fd.get("passage")||10})}
   }else if(tab==="profs"){
     const fam=(fd.get("fam")||"").trim().replace(/\s+/g," ").toUpperCase(),pre=(fd.get("pre")||"").trim().replace(/\s+/g," ");o={fam,pre,nom:(fam+" "+pre).trim(),titulaire:fd.get("titulaire")||""};if(!fam)return err("Le nom de famille est obligatoire.");
+    {const nzp=x=>String(x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ").trim().split(" ").sort().join(" "),dp=db.profs.find(p=>p!==cur&&nzp(p.nom)===nzp(o.nom));
+      if(dp)return err("Ce professeur est déjà enregistré dans l’établissement : "+dp.nom+". Deux professeurs ne peuvent pas porter exactement le même nom ; s’il s’agit d’homonymes, précisez les prénoms.")}
     db.profs.forEach(p=>{if(p!==cur)p.ens=p.ens.filter(k=>!tmp.take.includes(k))});{const av=new Set((cur&&cur.ens)||[]);db.ensT=db.ensT||{};tmp.ens.forEach(k=>{if(!av.has(k))db.ensT[k]=Date.now()})}o.ens=tmp.ens;
     if(cur)Object.assign(cur,o);else db.profs.push({id:db.seq++,...o});
   }else{
@@ -525,6 +543,7 @@ $("#form").addEventListener("submit",async e=>{
     }
     const dup=db[tab].some(r=>(!cur||r.id!==cur.id)&&(tab==="matieres"?r.matiere===o.matiere&&r.niveau===o.niveau:(r.nom+r.prenom).toLowerCase()===(o.nom+o.prenom).toLowerCase()&&r.classe===o.classe));
     if(dup)return err("Cet enregistrement existe déjà.");
+    if(tab==="eleves"){if(!cur){if(!o.inscDate)o.inscDate=new Date().toISOString().slice(0,10);if(!o.inscClasse)o.inscClasse=o.classe}o.inscAnnee=anneeDe(o.inscDate)||""}
     if(cur)Object.assign(cur,o);else{
       const nouveau={id:db.seq++,...o};
       if(tab==="eleves"&&!attribuerMatricule(nouveau)){db.seq--;return}
@@ -2337,7 +2356,7 @@ function printBulletins(C,all){
 }
 const PNEXT={"6e":"5e","5e":"4e","4e":"3e","Seconde A":"Première A","Seconde C":"Première C","Seconde D":"Première D","Première A":"Terminale A","Première C":"Terminale C","Première D":"Terminale D"};
 const PKEY="scolanova-avant-parcours";let pcMsg="",showArch=false;
-function archivePush(e,decision,extra){const arch=db.archives=db.archives||[];arch.push(Object.assign({id:e.id,matricule:e.matricule??"",nom:e.nom,prenom:e.prenom,sexe:e.sexe,classe:e.classe,statut:e.statut,naissance:e.naissance||"",decision:decision,annee:anneeSco(),date:new Date().toISOString().slice(0,10),notes:db.notes.filter(n=>n.e===e.id)},extra||{}));db.eleves=db.eleves.filter(x=>x.id!==e.id);db.notes=db.notes.filter(n=>n.e!==e.id)}
+function archivePush(e,decision,extra){const arch=db.archives=db.archives||[];const hist=(e.hist||[]).slice(),lh=hist[hist.length-1];if(!lh||lh.annee!==anneeSco()||lh.classe!==e.classe)hist.push({annee:anneeSco(),classe:e.classe,res:decision});arch.push(Object.assign({id:e.id,matricule:e.matricule??"",nom:e.nom,prenom:e.prenom,sexe:e.sexe,classe:e.classe,statut:e.statut,naissance:e.naissance||"",decision:decision,hist:hist,inscDate:e.inscDate||"",inscClasse:e.inscClasse||"",inscAnnee:e.inscAnnee||"",annee:anneeSco(),date:new Date().toISOString().slice(0,10),notes:db.notes.filter(n=>n.e===e.id)},extra||{}));db.eleves=db.eleves.filter(x=>x.id!==e.id);db.notes=db.notes.filter(n=>n.e!==e.id)}
 function abandonList(C){const ps=PERS(C),D=bulData(C,ps[ps.length-1]);if(!D.rows.some(r=>r.mg!=null))return null;return D.rows.filter(r=>r.mg==null).map(r=>db.eleves.find(e=>e.id===r.id)).filter(Boolean)}
 function parcoursPlan(){
   const hasC2=db.classes.some(c=>cyc(c.niveau)===2),sec=db.classes.filter(c=>/^Seconde/.test(c.niveau)).map(c=>c.classe);
@@ -2358,7 +2377,7 @@ function parcoursPlan(){
 }
 function parcoursApply(plan,doAb){
   try{localStorage.setItem(PKEY,JSON.stringify(db))}catch(e){}
-  const r={moved:0,arch:0,rep:0,made:0,ab:0};
+  const r={moved:0,arch:0,rep:0,made:0,ab:0},hA=(e,res)=>{(e.hist=e.hist||[]).push({annee:anneeSco(),classe:e.classe,res})};
   const target=(p,dest)=>{const C=p.C;let name,c;
     if(p.kind==="up"){name=dest+C.classe.slice(C.niveau.length);c=db.classes.find(x=>x.classe===name)}
     else{c=db.classes.find(x=>x.niveau===dest);name=nextName(dest)}
@@ -2368,11 +2387,11 @@ function parcoursApply(plan,doAb){
     if(doAb)p.ab.forEach(e=>{archivePush(e,"Abandon");r.ab++});
     if(p.kind==="choose"&&!p.choice)return;
     p.adm.forEach(e=>{
-      if(p.kind==="orient"){const c=db.classes.find(x=>x.classe===p.orient[e.id]);if(c){e.classe=c.classe;e.statut="Nouveau";r.moved++}return}
+      if(p.kind==="orient"){const c=db.classes.find(x=>x.classe===p.orient[e.id]);if(c){hA(e,"Admis(e) en "+c.classe);e.classe=c.classe;e.statut="Nouveau";r.moved++}return}
       if(p.choice==="bepc"||p.choice==="bac"){archivePush(e,p.choice==="bac"?"Diplômé du Bac 2":"Admis au BEPC");r.arch++}
-      else{const t=target(p,p.choice);e.classe=t.classe;e.statut="Nouveau";r.moved++}
+      else{const t=target(p,p.choice);hA(e,"Admis(e) en "+t.classe);e.classe=t.classe;e.statut="Nouveau";r.moved++}
     });
-    p.aj.forEach(e=>{e.statut="Redoublant";r.rep++});
+    p.aj.forEach(e=>{hA(e,"Ajourné(e) : redouble en "+e.classe);e.statut="Redoublant";r.rep++});p.sm.forEach(e=>hA(e,"Maintenu(e) : moyenne annuelle non disponible"));
   });
   db.notes=[];db.recl={};db.nat={};db.eleves.forEach(e=>{delete e.nat});
   save();return r;
@@ -2411,7 +2430,7 @@ function openAbandon_o(){
 }
 function reintegrer(i,o){
   const a=db.archives[i];o=o||{};
-  const e={id:a.id,matricule:a.matricule,nom:a.nom,prenom:a.prenom,sexe:o.sexe||a.sexe,classe:o.classe||a.classe,statut:o.statut||a.statut,naissance:o.naissance||a.naissance||""};
+  const e={id:a.id,matricule:a.matricule,nom:a.nom,prenom:a.prenom,sexe:o.sexe||a.sexe,classe:o.classe||a.classe,statut:o.statut||a.statut,naissance:o.naissance||a.naissance||"",inscDate:a.inscDate||"",inscClasse:a.inscClasse||"",inscAnnee:a.inscAnnee||"",hist:(a.hist||[]).filter(h=>!(h.annee===a.annee&&h.classe===a.classe&&h.res===a.decision))};
   if(o.transfert)e.transfert=o.transfert;
   if(db.eleves.some(x=>x.id===e.id))e.id=db.seq++;
   db.eleves.push(e);
@@ -2424,10 +2443,50 @@ async function reintegrerArchive(i){
   if(!await confirmUI("Réintégrer "+a.nom.toUpperCase()+" "+a.prenom+" en "+a.classe+" ?","Réintégrer"))return;
   reintegrer(i);save();render();
 }
+/* Fiche élève : identité, inscription et parcours, imprimable en PDF */
+const fmtD=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(d||"");return m?m[3]+"/"+m[2]+"/"+m[1]:(d||"")};
+const anneeDe=d=>{const m=/^(\d{4})-(\d{2})/.exec(d||"");if(!m)return"";const y=+m[1],a=+m[2]>=9?y:y-1;return a+"-"+(a+1)};
+function ficheData(e,arch){
+  const rows=(e.hist||[]).slice().sort((a,b)=>String(a.annee).localeCompare(String(b.annee))).map(h=>[h.annee,h.classe,h.res]);
+  if(arch){if(!rows.length)rows.push([e.annee,e.classe,e.decision])}
+  else rows.push([anneeSco(),e.classe,"En cours"+(/^r/i.test(e.statut||"")?" (redoublant)":"")]);
+  const nr="Non renseignée";
+  return{nom:(e.nom||"").toUpperCase(),prenom:e.prenom||"",mat:matriculeAffiche(e.matricule)||"—",sexe:e.sexe||"—",naiss:fmtD(e.naissance)||"—",
+    idate:fmtD(e.inscDate)||nr,iannee:e.inscAnnee||anneeDe(e.inscDate)||nr,iclasse:e.inscClasse||nr,
+    sit:arch?"Archivé : "+e.decision+" ("+e.annee+")":"Élève de "+e.classe+" ("+anneeSco()+")",rows}
+}
+function ficheLignes(F){return[["Nom",F.nom],["Prénoms",F.prenom],["Matricule",F.mat],["Sexe",F.sexe],["Date de naissance",F.naiss],["Date d’inscription",F.idate],["Année d’inscription",F.iannee],["Classe d’inscription",F.iclasse],["Situation actuelle",F.sit]]}
+function fichePDF(F){
+  const J=window.jspdf&&window.jspdf.jsPDF;if(!J||!window.snPdfOK())return null;
+  const E=db.etab,doc=new J({unit:"mm",format:"a4"}),W=doc.internal.pageSize.getWidth();
+  doc.setFont("times","bold").setFontSize(11).text([E.nom||"","Année scolaire "+anneeSco()],W/2,14,{align:"center"});
+  doc.setFontSize(16).text("FICHE DE L’ÉLÈVE",W/2,34,{align:"center"});
+  const st={font:"times",fontStyle:"normal",fontSize:10,cellPadding:2.2,lineColor:0,lineWidth:.2,textColor:0,halign:"left",fillColor:255};
+  doc.autoTable({startY:42,theme:"grid",styles:st,margin:{left:18,right:18},columnStyles:{0:{cellWidth:55,fontStyle:"bold",fillColor:[234,241,253]},1:{fontStyle:"bold"}},body:ficheLignes(F)});
+  let y=doc.lastAutoTable.finalY+10;
+  doc.setFont("times","bold").setFontSize(11).text("Parcours de l’élève",18,y);
+  doc.autoTable({startY:y+3,theme:"grid",styles:st,margin:{left:18,right:18},headStyles:{fillColor:[31,78,160],textColor:255,halign:"center"},alternateRowStyles:{fillColor:[219,231,251]},columnStyles:{0:{cellWidth:32,halign:"center"},1:{cellWidth:34,halign:"center"}},head:[["Année scolaire","Classe","Résultat"]],body:F.rows});
+  y=doc.lastAutoTable.finalY+14;if(y>255){doc.addPage();y=30}
+  doc.setFont("times","bold").setFontSize(10).text("Le Directeur",W-45,y,{align:"center"});
+  doc.setFont("times","normal").setFontSize(8).text("Édité le "+fmtD(new Date().toISOString().slice(0,10)),18,285);
+  return doc;
+}
+const ficheGate=run=>(ENS||!window.adminCodeAsk)?run():window.adminCodeAsk(run);
+function ficheOpen(id,arch){
+  const src=arch?(db.archives||[])[id]:db.eleves.find(x=>x.id===id);if(!src)return;
+  const F=ficheData(src,!!arch),d=document.createElement("dialog");
+  d.style.cssText="max-width:520px;width:94vw;max-height:92vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:18px";
+  const td="style=\"text-align:left;white-space:normal\"";
+  d.innerHTML=`<b style="font-size:1.1rem">Fiche de l’élève</b><div class="s" style="padding:2px 0 10px">${esc(F.sit)}</div><div style="overflow-x:auto"><table class="st"><tbody>${ficheLignes(F).map(r=>`<tr><td ${td}><b>${esc(r[0])}</b></td><td ${td}>${esc(r[1])}</td></tr>`).join("")}</tbody></table></div><div style="padding:14px 0 4px"><b>Parcours</b></div><div style="overflow-x:auto"><table class="st"><thead><tr><th>Année scolaire</th><th>Classe</th><th>Résultat</th></tr></thead><tbody>${F.rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td ${td}>${esc(r[2])}</td></tr>`).join("")}</tbody></table></div><div class="s" style="padding-top:6px">Le parcours s’enrichit à chaque mise à jour de fin d’année. La date et la classe d’inscription se complètent dans la modification de l’élève.</div><div class="s" id="fi_m" role="status"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button type="button" class="btnline" id="fi_p">PDF</button><button type="button" class="btnline" id="fi_x">Fermer</button></div>`;
+  document.body.appendChild(d);const done=()=>{d.close();d.remove()};
+  d.querySelector("#fi_x").onclick=done;d.oncancel=done;
+  d.querySelector("#fi_p").onclick=()=>saveDoc(fichePDF(F),"Fiche-"+(F.nom+"-"+F.prenom).replace(/[^A-Za-z0-9]+/g,"-")+".pdf",t=>{d.querySelector("#fi_m").textContent=t});
+  d.showModal();
+}
 function archSection(){
   const s=q.trim().toLowerCase(),A=(db.archives||[]).filter(a=>(!fc||a.classe===fc)&&(!s||(a.nom+" "+a.prenom).toLowerCase().includes(s)||matriculeAffiche(a.matricule).includes(s)||String(a.matricule??"").includes(s)));
   if(!showArch&&!s)return"";
-  return`<li class="hint">Archives : ${A.length} élève(s)${s?" correspondant à la recherche":""}</li>`+A.map(a=>`<li><div class="row" style="cursor:default"><span class="num">▣</span><span class="txt"><div class="t">${esc(a.nom.toUpperCase()+" "+a.prenom)} · Archivé</div><div class="s">${esc(a.decision)} · Matricule ${esc(matriculeAffiche(a.matricule)||"—")} · ${esc(a.classe)} · ${esc(a.annee)}${a.date?" · "+esc(a.date.split("-").reverse().join("/")):""}${a.remarque?" · "+esc(a.remarque):""}</div><button type="button" class="btnline" style="margin-top:6px" onclick="reintegrerArchive(${db.archives.indexOf(a)})">Réintégrer</button></span></div></li>`).join("");
+  return`<li class="hint">Archives : ${A.length} élève(s)${s?" correspondant à la recherche":""}</li>`+A.map(a=>`<li><div class="row" style="cursor:default"><span class="num">▣</span><span class="txt"><div class="t">${esc(a.nom.toUpperCase()+" "+a.prenom)} · Archivé</div><div class="s">${esc(a.decision)} · Matricule ${esc(matriculeAffiche(a.matricule)||"—")} · ${esc(a.classe)} · ${esc(a.annee)}${a.date?" · "+esc(a.date.split("-").reverse().join("/")):""}${a.remarque?" · "+esc(a.remarque):""}</div><button type="button" class="btnline" style="margin-top:6px" onclick="reintegrerArchive(${db.archives.indexOf(a)})">Réintégrer</button> <button type="button" class="btnline" style="margin-top:6px" data-fiche="${db.archives.indexOf(a)}" data-arch="1">Fiche</button></span></div></li>`).join("");
 }
 function abandonsHTML(C){
   const A=(db.archives||[]).filter(a=>a.decision==="Abandon"&&a.classe===C.classe);
@@ -2540,7 +2599,7 @@ function addRows(rows,c){
     const sexe=/^f/i.test(sx)?"Féminin":/^m/i.test(sx)?"Masculin":"",statut=/^r/i.test(st)?"Redoublant":"Nouveau",cl=c0||c;
     if(!nom||!prenom||!sexe||!cl||!cls().includes(cl)){bad++;return}
     if(db.eleves.some(x=>(x.nom+x.prenom).toLowerCase()===(nom+prenom).toLowerCase()&&x.classe===cl)){dups.push(nom.toUpperCase()+" "+prenom);return}
-    const nouveau={id:db.seq++,nom,prenom,sexe,statut,classe:cl,naissance:r.naissance||""};
+    const td=new Date().toISOString().slice(0,10),nouveau={id:db.seq++,nom,prenom,sexe,statut,classe:cl,naissance:r.naissance||"",inscDate:td,inscClasse:cl,inscAnnee:anneeDe(td)};
     if(!matriculePret){if(!attribuerMatricule(nouveau)){db.seq--;bad++;return}matriculePret=true}else{nouveau.matricule=+db.matriculeNext;db.matriculeNext=nouveau.matricule+1}
     db.eleves.push(nouveau);ok++;
   });
@@ -2677,6 +2736,7 @@ $("#pimp").onclick=()=>{
 $("#nf").onchange=()=>$("#ngo").click();$("#pf").onchange=()=>$("#pimp").click();
 $("#pclose").onclick=()=>$("#dlg2").close();
 $("#add").onclick=()=>openForm(null);
+$("#list").addEventListener("click",e=>{const b=e.target.closest("[data-fiche]");if(!b)return;e.preventDefault();const id=+b.dataset.fiche,ar=b.dataset.arch==="1";ficheGate(()=>ficheOpen(id,ar))});
 $("#list").onclick=e=>{const b=e.target.closest(".row");if(!b)return;if(selMode){const id=+b.dataset.id,y=scrollY;selIds.has(id)?selIds.delete(id):selIds.add(id);render();scrollTo(0,y)}else openForm(+b.dataset.id)};
 $("#back").onclick=()=>{const go=()=>{tab="menu";q="";fc="";render();scrollTo(0,0)};typeof commitNotes==="function"?commitNotes(go):go()};
 $("#nav").onclick=e=>{const b=e.target.closest("button");if(b){const dest=b.dataset.t;if(OUTPUT_TABS.has(dest)&&!requireLicensedOutput(({bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF"})[dest]))return;commitNotes(()=>{tab=dest;q="";fc="";render();scrollTo(0,0)})}};
@@ -2928,8 +2988,8 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-15-stats";
-window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
+var SN_BUILD="2026-12-16-fiche";
+window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){return fetch(location.pathname,{cache:"reload"}).catch(function(){})}).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
   var android=/android/i.test(ua),mobile=iOS||android||/mobile/i.test(ua);
