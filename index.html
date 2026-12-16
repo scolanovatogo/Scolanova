@@ -347,7 +347,8 @@ let db,tab="menu",cur=null,q="",fc="",tmp=null,fillM=()=>{};
 const nextName=n=>{const k=db.classes.filter(c=>c.niveau===n).length;return cyc(n)===1?n+String.fromCharCode(65+k):n+(k+1)};
 function seed(){return{seq:1,classes:[],matieres:[],profs:[],eleves:[],notes:[],etab:etabDef()}}
 function load(){try{const r=localStorage.getItem(LS);if(r)return JSON.parse(r)}catch(e){}return seed()}
-function save(){if(window.__wipe)return;try{window.licFirstUse&&window.licFirstUse()}catch(e){}try{const ln=window.licName&&window.licName();if(ln&&db&&db.etab&&db.etab.nom!==ln)db.etab.nom=ln}catch(e){}try{localStorage.setItem(LS,JSON.stringify(db))}catch(e){}if(ENS&&!ensBusy)ensPush();else if(!ENS&&db&&db.sync&&db.sync.key&&DB_URL&&window.licOK&&window.licOK())autoRef();dsMark()}
+function inscMig(){if(ENS||!db||db.inscMig)return;const f=x=>{if(!x.inscDate)x.inscDate="2026-09-16";if(!x.inscClasse)x.inscClasse=x.classe||"";if(!x.inscAnnee)x.inscAnnee="2026-2027"};(db.eleves||[]).forEach(f);(db.archives||[]).forEach(f);db.inscMig=1}
+function save(){if(window.__wipe)return;try{inscMig()}catch(e){}try{window.licFirstUse&&window.licFirstUse()}catch(e){}try{const ln=window.licName&&window.licName();if(ln&&db&&db.etab&&db.etab.nom!==ln)db.etab.nom=ln}catch(e){}try{localStorage.setItem(LS,JSON.stringify(db))}catch(e){}if(ENS&&!ensBusy)ensPush();else if(!ENS&&db&&db.sync&&db.sync.key&&DB_URL&&window.licOK&&window.licOK())autoRef();dsMark()}
 const OUTPUT_TABS=new Set(["bulletin","stats","examen","emploi","listes"]);
 function requireLicensedOutput(feature){
   if(typeof ENS!=="undefined"&&ENS)return true;
@@ -454,6 +455,9 @@ function openForm_o(id){
     const nvs=[...new Set(db.classes.map(c=>c.niveau))].filter(n=>db.matieres.some(m=>m.niveau===n)).sort((a,b)=>NIV.indexOf(a)-NIV.indexOf(b));
     const ps=profSplit(v.nom?v:"");h=`<label>Nom de famille *</label><input name="fam" value="${esc(ps.fam)}" placeholder="ex. AGBEKO ou AGBEKO KOFFI"><label>Prénoms</label><input name="pre" value="${esc(ps.pre)}" placeholder="ex. Jean Marc"><label>Titulaire de la classe</label><select name="titulaire"><option value="">Aucune</option>${cls().map(c=>`<option ${c===v.titulaire?"selected":""}>${esc(c)}</option>`).join("")}</select><label>Ajouter des enseignements</label><div class="box"><select id="pn"><option value="">Niveau…</option>${nvs.map(n=>`<option>${n}</option>`).join("")}</select><select id="pm"></select><div class="chk" id="pc"></div><button type="button" class="btnline" id="pa">Ajouter à la liste</button></div><div id="pl"></div>`;
   }else{h=gen(E,v);if(tab==="eleves")h+=transfertHTML(v)}
+  if(tab==="eleves"&&!cur){const dd=document.querySelector('#fields [name="inscDate"]');if(dd&&!dd.value)dd.value=new Date().toISOString().slice(0,10);
+    const sc=document.querySelector('#fields [name="classe"]'),ic=document.querySelector('#fields [name="inscClasse"]');
+    if(sc&&ic){ic.placeholder="Classe choisie ci-dessus";ic.value=sc.value||"";sc.addEventListener("change",()=>{if(!ic.dataset.t)ic.value=sc.value});ic.addEventListener("input",()=>{ic.dataset.t=1})}}
   $("#dt").textContent=(cur?"Modifier ":"Ajouter ")+E.one;$("#fields").innerHTML=h;$("#err").textContent="";$("#del").style.display=cur?"":"none";
   if($("#nv"))$("#nv").onchange=e=>{const n=e.target.value;$("#pv").innerHTML=n?`Classe créée : <b>${nextName(n)}</b>, cycle ${cyc(n)}`:"Choisissez un niveau."};
   if(tab==="profs")profUI();
@@ -536,9 +540,11 @@ $("#form").addEventListener("submit",async e=>{
       else o.transfert=null}
     if(!cur&&tab==="eleves"){
       const nz=x=>String(x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim(),full=nz(o.nom+" "+o.prenom);
+      const act=db.eleves.find(x=>(nz(x.nom+" "+x.prenom)===full||nz(x.prenom+" "+x.nom)===full)&&!(x.naissance&&o.naissance&&x.naissance!==o.naissance));
+      if(act)return err("Cet élève existe déjà : "+act.nom.toUpperCase()+" "+act.prenom+", matricule "+(matriculeAffiche(act.matricule)||"—")+", classe "+act.classe+". S’il s’agit d’un homonyme, modifiez légèrement le nom ou renseignez la date de naissance des deux élèves.");
       const hit=(db.archives||[]).findIndex(a=>(nz(a.nom+" "+a.prenom)===full||nz(a.prenom+" "+a.nom)===full)&&!(a.naissance&&o.naissance&&a.naissance!==o.naissance));
       if(hit>=0){const a=db.archives[hit];
-        if(!await confirmUI("Cet élève existe déjà dans les archives : "+a.nom.toUpperCase()+" "+a.prenom+" ("+a.decision+", "+a.classe+", "+a.annee+"). Le réintégrer en "+o.classe+" ?","Réintégrer"))return err("Inscription annulée : cet élève est déjà archivé. Réintégrez-le, ou modifiez le nom s’il s’agit d’un homonyme.");
+        if(!await confirmUI("Cet élève existe déjà dans les archives avec le matricule "+(matriculeAffiche(a.matricule)||"—")+" : "+a.nom.toUpperCase()+" "+a.prenom+" ("+a.decision+", "+a.classe+", "+a.annee+"). Voulez-vous le réintégrer en "+o.classe+" avec ce même matricule ?","Réintégrer"))return err("Inscription annulée : cet élève est déjà archivé. Réintégrez-le, ou modifiez le nom s’il s’agit d’un homonyme.");
         reintegrer(hit,o);save();$("#dlg").close();render();return}
     }
     const dup=db[tab].some(r=>(!cur||r.id!==cur.id)&&(tab==="matieres"?r.matiere===o.matiere&&r.niveau===o.niveau:(r.nom+r.prenom).toLowerCase()===(o.nom+o.prenom).toLowerCase()&&r.classe===o.classe));
@@ -2599,6 +2605,7 @@ function addRows(rows,c){
     const sexe=/^f/i.test(sx)?"Féminin":/^m/i.test(sx)?"Masculin":"",statut=/^r/i.test(st)?"Redoublant":"Nouveau",cl=c0||c;
     if(!nom||!prenom||!sexe||!cl||!cls().includes(cl)){bad++;return}
     if(db.eleves.some(x=>(x.nom+x.prenom).toLowerCase()===(nom+prenom).toLowerCase()&&x.classe===cl)){dups.push(nom.toUpperCase()+" "+prenom);return}
+    if((db.archives||[]).some(a=>(a.nom+a.prenom).toLowerCase()===(nom+prenom).toLowerCase())){dups.push(nom.toUpperCase()+" "+prenom+" (archivé : réintégrez-le)");return}
     const td=new Date().toISOString().slice(0,10),nouveau={id:db.seq++,nom,prenom,sexe,statut,classe:cl,naissance:r.naissance||"",inscDate:td,inscClasse:cl,inscAnnee:anneeDe(td)};
     if(!matriculePret){if(!attribuerMatricule(nouveau)){db.seq--;bad++;return}matriculePret=true}else{nouveau.matricule=+db.matriculeNext;db.matriculeNext=nouveau.matricule+1}
     db.eleves.push(nouveau);ok++;
@@ -2741,7 +2748,7 @@ $("#list").onclick=e=>{const b=e.target.closest(".row");if(!b)return;if(selMode)
 $("#back").onclick=()=>{const go=()=>{tab="menu";q="";fc="";render();scrollTo(0,0)};typeof commitNotes==="function"?commitNotes(go):go()};
 $("#nav").onclick=e=>{const b=e.target.closest("button");if(b){const dest=b.dataset.t;if(OUTPUT_TABS.has(dest)&&!requireLicensedOutput(({bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF"})[dest]))return;commitNotes(()=>{tab=dest;q="";fc="";render();scrollTo(0,0)})}};
 
-db=ENS?(()=>{try{const r=localStorage.getItem(LS);if(r)return JSON.parse(r)}catch(e){}return{classes:[],matieres:[],profs:[],eleves:[],notes:[],seq:1,etab:etabDef()}})():load();db.notes=db.notes||[];db.exams=db.exams||[];db.edt=db.edt||{refus:{},apm:{},jum:false,res:null};db.nat=db.nat||{};db.etab=db.etab||etabDef();
+db=ENS?(()=>{try{const r=localStorage.getItem(LS);if(r)return JSON.parse(r)}catch(e){}return{classes:[],matieres:[],profs:[],eleves:[],notes:[],seq:1,etab:etabDef()}})():load();try{inscMig()}catch(e){}db.notes=db.notes||[];db.exams=db.exams||[];db.edt=db.edt||{refus:{},apm:{},jum:false,res:null};db.nat=db.nat||{};db.etab=db.etab||etabDef();
 if(!ENS)initialiserMatriculesExistants();if(!ENS&&ensureCodes())save();
 if(ENS){document.body.classList.add("ens");ORDER.splice(0,ORDER.length,...(ENSX?["examen"]:["notes",...((db.xref||[]).length?["examen"]:[])]));tab=ENSX?"examen":"notes";try{const c=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(TOK)))));db.sync={url:DB_URL,key:String(c.k||"")};ensGeneration=String(c.g||"");ENS_KT=KTH||(()=>{try{return localStorage.getItem("scolanova-ens-kt")||""}catch(e){return ""}})();try{if(KTH)localStorage.setItem("scolanova-ens-kt",KTH)}catch(e){}}catch(e){}render();ensLoad()}else render();
 window.LOGOJ=window.LOGOJ||{};
