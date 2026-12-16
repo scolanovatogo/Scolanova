@@ -646,6 +646,21 @@ function renderNotes(){if(ENS&&ensSt)$("#lead").textContent=ensSt;
     $("#ncl").onclick=()=>commitNotes(()=>{nst.v="m";render()});if(ENS)ensQInit();$("#sv").onclick=()=>commitNotes(()=>{renderNotes();const x=$("#nmsg");if(x)x.textContent="Notes enregistrées."});
     $("#pv2").onclick=()=>commitNotes(()=>{nst.i--;nst.foc=true;renderNotes()});
     $("#nx").onclick=()=>commitNotes(()=>{if(nst.i>=els.length-1){renderNotes();$("#nmsg").textContent="Vous avez atteint le dernier élève de la classe. Les notes sont enregistrées.";return}nst.i++;nst.foc=true;renderNotes()});
+    /* Recherche directe d'un élève : on touche son nom, on tape quelques lettres, on choisit dans les propositions (liste simple, pas de menu déroulant) */
+    {const nr=L.querySelector(".nrow");if(nr){nr.style.cursor="pointer";nr.setAttribute("role","button");nr.setAttribute("tabindex","0");nr.title="Toucher pour chercher un élève";
+      const open=()=>{const old=L.querySelector("#nsr");if(old){old.remove();return}
+        const w=document.createElement("div");w.id="nsr";w.style.cssText="padding:6px 14px 10px";
+        w.innerHTML='<input id="nsq" type="search" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Tapez le nom de l’élève…" aria-label="Rechercher un élève" style="width:100%"><div id="nsl" style="margin-top:6px"></div>';
+        nr.after(w);const q=w.querySelector("#nsq"),ls=w.querySelector("#nsl");
+        const nz=x=>String(x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ").trim();
+        const paint=()=>{const t=nz(q.value).split(" ").filter(Boolean);
+          const m=t.length?els.map((e,i)=>({e,i,k:nz(e.nom+" "+(e.prenom||""))})).filter(o=>t.every(x=>o.k.includes(x))).slice(0,8):[];
+          ls.innerHTML=m.length?m.map(o=>'<button type="button" class="btnline" data-i="'+o.i+'" style="display:block;width:100%;text-align:left;margin:0 0 4px">'+(o.i+1)+". "+esc(String(o.e.nom||"").toUpperCase())+" "+esc(o.e.prenom||"")+'</button>').join(""):(t.length?'<div class="s">Aucun élève trouvé dans cette classe.</div>':"")};
+        q.oninput=paint;
+        ls.onclick=ev=>{const b=ev.target.closest("[data-i]");if(!b)return;const i=+b.dataset.i;commitNotes(()=>{nst.i=i;nst.foc=true;renderNotes()})};
+        q.onkeydown=ev=>{if(ev.key==="Enter"){ev.preventDefault();const b=ls.querySelector("[data-i]");if(b)b.click()}else if(ev.key==="Escape")w.remove()};
+        q.focus()};
+      nr.onclick=open;nr.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();open()}}}}
     try{voxMount()}catch(e){}
     if(nst.foc){nst.foc=false;const vb=document.getElementById("voxt");if(vox.rec){}else if(vb&&(vox.on||vox.mode)){if(document.activeElement!==vb){try{vb.focus({preventScroll:true})}catch(e){}}}else{const fi=L.querySelector("input");if(fi)fi.focus()}}
   }else{
@@ -3001,7 +3016,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-16-imp";
+var SN_BUILD="2026-12-16-rech";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){return fetch(location.pathname,{cache:"reload"}).catch(function(){})}).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
