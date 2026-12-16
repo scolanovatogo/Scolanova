@@ -2621,7 +2621,7 @@ function readXlsx(file,cb,fail){
   fr.onload=()=>{let d;try{const wb=XLSX.read(new Uint8Array(fr.result),{type:"array",cellDates:true});d=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:true})}catch(e){return fail("Ce fichier n’a pas pu être lu. Utilisez un fichier .xlsx ou .csv.")}cb(d)};
   fr.readAsArrayBuffer(file);
 }
-function openNImp(){$("#ni").textContent="Classe : "+nst.c+" · "+nst.p+" · "+nst.m;$("#nf").value="";$("#nt").value="";$("#ntc").value="i1";$("#nerr").textContent="";$("#dlg4").showModal()}
+function openNImp(){$("#ni").textContent="Classe : "+nst.c+" · "+nst.p+" · "+nst.m;$("#nf").value="";$("#nt").value="";$("#ntc").value="i1";$("#nerr").textContent="";$("#nerr").style.color="";$("#dlg4").showModal()}
 $("#nclose").onclick=()=>$("#dlg4").close();
 /* Import / collage de notes : les titres de colonnes sont IGNORÉS. N°, sexe et classe sont ignorés ; nom et prénoms en une ou deux colonnes ;
    la 1re colonne de notes = Interro 1, la 2e = Interro 2, la 3e = Devoir, la 4e = Compo. */
@@ -2694,7 +2694,7 @@ function readXlsxRows(file,cb,fail){
     rows=Array.from(ws.rows||XLSX.utils.sheet_to_json(ws,{header:1,defval:"",raw:true}),r=>Array.from(r||[],x=>x instanceof Date?"":x==null?"":String(x)))}catch(e){return fail("Ce fichier n’a pas pu être lu. Utilisez un fichier .xlsx ou .csv.")}cb(rows)};
   fr.readAsArrayBuffer(file)}
 $("#ngo").onclick=()=>{
-  const f=$("#nf").files[0],err=m=>($("#nerr").textContent=m),txt=$("#nt").value.trim();if(!f&&!txt){$("#nf").click();return}
+  const f=$("#nf").files[0],err=m=>{$("#nerr").style.color="";$("#nerr").textContent=m},txt=$("#nt").value.trim();if(!f&&!txt){$("#nf").click();return}
   const runRows=rows=>{
     const info=rows.info?rows.info+" ":"";
     if(!rows.length)return err(info+"Aucune ligne reconnue. Il faut le nom et les notes de chaque élève.");
@@ -2712,7 +2712,13 @@ $("#ngo").onclick=()=>{
     const msg=()=>info+plan.length+" élève(s) mis à jour."+(part?" "+part+" reconnu(s) par correspondance partielle du nom.":"")+(dup.length?" "+dup.length+" doublon(s) ignoré(s) : le premier est conservé ("+lst5(dup)+").":"")+(amb.length?" "+amb.length+" nom(s) ambigu(s), ignoré(s) ("+lst5(amb)+").":"")+(miss.length?" "+miss.length+" nom(s) introuvable(s) dans la classe "+nst.c+" ("+lst5(miss)+").":"")+(nov?" "+nov+" ligne(s) sans note.":"")+(inv?" "+inv+" note(s) invalide(s) ignorée(s) (0 à 20).":"");
     const apply=()=>{
       plan.forEach(({e,vals})=>{let n=getN(e.id,nst.m,nst.p);if(!n){n={e:e.id,m:nst.m,p:nst.p,i1:"",i2:"",dv:"",cp:""};db.notes.push(n)}Object.assign(n,vals)});
-      save();render();err(msg());
+      save();render();
+      /* contrôle de lecture : combien d'élèves ont réellement des notes enregistrées pour cette matière et cette période */
+      const ids=new Set(plan.map(p=>p.e.id)),okn=db.notes.filter(n=>ids.has(n.e)&&n.m===nst.m&&n.p===nst.p&&["i1","i2","dv","cp"].some(f=>n[f]!==""&&n[f]!=null)).length;
+      const rest=msg().replace(info,"").replace(/^\d+ élève\(s\) mis à jour\.\s*/,"").trim();
+      const ok="✔ Import réussi : "+okn+" élève(s) de "+nst.c+" ont maintenant des notes en "+nst.m+" ("+nst.p+")."+(rest?" Attention : "+rest:"");
+      if(!rest){$("#dlg4").close();const nm=$("#nmsg");if(nm){nm.textContent=ok;nm.style.color="#1b7a3a"}else{const ld=$("#lead");if(ld)ld.textContent=ok}}
+      else{$("#nerr").textContent=ok;$("#nerr").style.color="#1b7a3a"}
     };
     if(!plan.length)return err("Aucune note importée. "+msg().replace(info,"").replace(/^0 élève\(s\) mis à jour\.\s*/,"").trim()+(info?" "+info.trim():""));
     if(chg>0)ask(chg+" note(s) déjà saisie(s) seront remplacées. Continuer ?",apply,()=>err("Import annulé."));else apply();
@@ -2995,7 +3001,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-16-bio";
+var SN_BUILD="2026-12-16-imp";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){return fetch(location.pathname,{cache:"reload"}).catch(function(){})}).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
