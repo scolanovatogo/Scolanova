@@ -2110,26 +2110,32 @@ const limite=()=>{let T={n:0,t:0};try{T=JSON.parse(localStorage.getItem(EAT)||""
 const bloque=()=>{const T=limite();return T.n>=5&&Date.now()-T.t<9e5},rate=()=>{const T=limite();T.n++;T.t=Date.now();try{localStorage.setItem(EAT,JSON.stringify(T))}catch(x){}},clr=()=>{try{localStorage.removeItem(EAT)}catch(x){}};
 window.newCode=id=>{const q=db.profs.find(x=>x.id===id);if(!q)return"";q.code=genCode();save();try{if(db.sync&&db.sync.key&&DB_URL&&window.licKt&&window.licKt())syncRef().catch(()=>{})}catch(x){}return q.code};
 const CARD=(pf,t,inp)=>'<li class="bul" style="padding:14px 16px"><b>Professeur : '+esc(pf.nom)+'</b><div class="s">'+t+'</div><div style="display:grid;gap:8px;margin:8px 0">'+inp+'</div><div id="ec_e" role="alert" style="color:#b3261e;min-height:18px;font-size:14px"></div><button type="button" class="btnline" id="ec_ok">Valider</button></li>';
+async function ensActivate(pf,v,n1,n2,reset){
+        /* le code a pu être renouvelé depuis le dernier chargement des listes : on relit la version actuelle avant de comparer */
+  try{const d=await syGet("ref"),q=d&&(d.profs||[]).find(z=>String(z.id)===String(pf.id));if(q&&q.cd&&q.cd!==pf.cd){pf.cd=q.cd;const k=db.profs.find(z=>String(z.id)===String(pf.id));if(k)k.cd=q.cd;save()}}catch(x){}
+  if(await shaHex(pf.id+"|"+v)!==pf.cd){rate();return ("Code enseignant incorrect. Vérifiez le dernier code remis par l’administration (un « Nouveau code » annule l’ancien).")}
+  if(n1.length<4)return ("Code de sécurité : 4 caractères minimum.");if(n1!==n2)return ("Les deux codes de sécurité sont différents.");
+  let a=null;try{a=await syGet("act/"+pf.id)}catch(x){}
+  const nb=a&&a.c===pf.cd?(a.n||1):0;
+  if(!reset&&nb>=3)return ("Ce code est déjà activé sur 3 appareils. Demandez un nouveau code à l’administration.");
+  const s=crypto.getRandomValues(new Uint8Array(16)),o2=enG();o2.n=(db.etab&&db.etab.nom)||"";o2.u[pf.id]={nm:pf.nom,s:btoa(String.fromCharCode(...s)),h:await PBK(n1,s)};enS(o2);clr();enCur=pf.id;enLast=Date.now();
+  try{await syPatch("act",{[pf.id]:{c:pf.cd,n:reset?Math.max(nb,1):nb+1,t:Date.now()}})}catch(x){}
+
+}
 function ensGate(pf){
   if(!pf)return '<li class="hint">Aucun professeur n’est affecté à cette matière dans cette classe : la saisie est bloquée. Prévenez l’administration.</li>';
   if(ensOK(pf))return "";
+  if(enG().u[pf.id]&&window._ensRst&&window._ensRst[pf.id])return CARD(pf,"Code de sécurité oublié : saisissez votre code enseignant (remis par l’administration), puis créez un nouveau code de sécurité.",'<input id="ec_c" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Code enseignant"><input id="ec_n" type="password" autocomplete="new-password" placeholder="Nouveau code de sécurité (4 caractères minimum)"><input id="ec_m" type="password" autocomplete="new-password" placeholder="Confirmez le nouveau code">');
   if(enG().u[pf.id])return CARD(pf,"Saisissez votre code de sécurité.",'<input id="ec_c" type="password" autocomplete="current-password" placeholder="Code de sécurité">');
   if(!pf.cd)return '<li class="hint">Les codes enseignants ne sont pas encore disponibles. Demandez à l’administration de renvoyer les listes aux enseignants.</li>';
   return CARD(pf,"Première utilisation : saisissez votre code enseignant (remis par l’administration), puis créez votre code de sécurité.",'<input id="ec_c" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Code enseignant"><input id="ec_n" type="password" autocomplete="new-password" placeholder="Créez votre code de sécurité (4 caractères minimum)"><input id="ec_m" type="password" autocomplete="new-password" placeholder="Confirmez le code de sécurité">')}
-function ensGateBind(pf){const b=$("#ec_ok");if(!b)return;const e=t=>{$("#ec_e").textContent=t},o=enG(),known=!!o.u[pf.id];
+function ensGateBind(pf){const b=$("#ec_ok");if(!b)return;const e=t=>{$("#ec_e").textContent=t},o=enG(),wasKnown=!!o.u[pf.id],reset=wasKnown&&!!(window._ensRst&&window._ensRst[pf.id]),known=wasKnown&&!reset;
+  if(wasKnown)b.insertAdjacentHTML("afterend",reset?'<button type="button" class="btnline" id="ec_f" style="margin-left:8px">Annuler</button>':'<button type="button" class="btnline" id="ec_f" style="margin-left:8px">Code oublié ?</button>');
+  if($("#ec_f"))$("#ec_f").onclick=()=>{window._ensRst=window._ensRst||{};window._ensRst[pf.id]=!reset;render()};
   const go=async()=>{if(bloque())return e("Trop d’essais. Réessayez dans 15 minutes.");
     const raw=$("#ec_c").value,v=raw.trim();if(!v)return e("Saisissez votre code.");
     if(known){const u=o.u[pf.id];if(await PBK(raw,UB(u.s))!==u.h){rate();return e("Code de sécurité incorrect.")}clr();enCur=pf.id;enLast=Date.now();render();return}
-    const n1=$("#ec_n").value,n2=$("#ec_m").value;
-    /* le code a pu être renouvelé depuis le dernier chargement des listes : on relit la version actuelle avant de comparer */
-    try{const d=await syGet("ref"),q=d&&(d.profs||[]).find(z=>String(z.id)===String(pf.id));if(q&&q.cd&&q.cd!==pf.cd){pf.cd=q.cd;const k=db.profs.find(z=>String(z.id)===String(pf.id));if(k)k.cd=q.cd;save()}}catch(x){}
-    if(await shaHex(pf.id+"|"+v)!==pf.cd){rate();return e("Code enseignant incorrect. Vérifiez le dernier code remis par l’administration (un « Nouveau code » annule l’ancien).")}
-    if(n1.length<4)return e("Code de sécurité : 4 caractères minimum.");if(n1!==n2)return e("Les deux codes de sécurité sont différents.");
-    let a=null;try{a=await syGet("act/"+pf.id)}catch(x){}
-    const nb=a&&a.c===pf.cd?(a.n||1):0;
-    if(nb>=3)return e("Ce code est déjà activé sur 3 appareils. Demandez un nouveau code à l’administration.");
-    const s=crypto.getRandomValues(new Uint8Array(16)),o2=enG();o2.n=(db.etab&&db.etab.nom)||"";o2.u[pf.id]={nm:pf.nom,s:btoa(String.fromCharCode(...s)),h:await PBK(n1,s)};enS(o2);clr();enCur=pf.id;enLast=Date.now();
-    try{await syPatch("act",{[pf.id]:{c:pf.cd,n:nb+1,t:Date.now()}})}catch(x){}
+    const er=await ensActivate(pf,v,$("#ec_n").value,$("#ec_m").value,reset);if(er)return e(er);if(window._ensRst)window._ensRst[pf.id]=false;
     render()};
   b.onclick=go;document.querySelectorAll("#list input").forEach(i=>{i.onkeydown=ev=>{if(ev.key==="Enter")go()}})}
 /* administration : la saisie des notes d'un professeur demande son code enseignant (ou le code administrateur) */
@@ -2142,11 +2148,16 @@ function admGateBind(pf){const b=$("#ec_ok");if(!b)return;const e=t=>{$("#ec_e")
 /* verrouillage de l'appareil enseignant après 5 minutes d'inactivité ou à la réouverture */
 function ensLock(){const o=enG(),ids=Object.keys(o.u);if(!ids.length||document.getElementById("elock"))return;enCur=null;
   const w=document.createElement("div");w.id="elock";w.style.cssText="position:fixed;inset:0;z-index:300;background:var(--bg,#fff);display:flex;align-items:center;justify-content:center;padding:20px";
-  w.innerHTML='<div class="lbox" style="width:min(100%,380px)"><h2 style="margin:0 0 6px">Application verrouillée</h2><div id="el_n" style="margin:0 0 12px;font-weight:700">'+esc(o.n||(db.etab&&db.etab.nom)||"")+'</div><label>Professeur</label><select id="el_p" style="width:100%;margin:4px 0 10px">'+ids.map(i=>'<option value="'+esc(i)+'">'+esc(o.u[i].nm)+'</option>').join("")+'</select><label>Code de sécurité</label><input id="el_c" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box;margin:4px 0 10px"><div id="el_e" role="alert" style="color:#b3261e;min-height:18px;font-size:14px"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="el_ok">Déverrouiller</button><button type="button" class="btnline" id="el_o">Autre professeur</button></div></div>';
+  w.innerHTML='<div class="lbox" style="width:min(100%,380px)"><h2 style="margin:0 0 6px">Application verrouillée</h2><div id="el_n" style="margin:0 0 12px;font-weight:700">'+esc(o.n||(db.etab&&db.etab.nom)||"")+'</div><label>Professeur</label><select id="el_p" style="width:100%;margin:4px 0 10px">'+ids.map(i=>'<option value="'+esc(i)+'">'+esc(o.u[i].nm)+'</option>').join("")+'</select><label>Code de sécurité</label><input id="el_c" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box;margin:4px 0 10px"><div id="el_e" role="alert" style="color:#b3261e;min-height:18px;font-size:14px"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="el_ok">Déverrouiller</button><button type="button" class="btnline" id="el_o">Autre professeur</button><button type="button" class="btnline" id="el_f">Code oublié ?</button></div></div>';
   document.body.appendChild(w);const e=t=>{w.querySelector("#el_e").textContent=t};
   const go=async()=>{if(bloque())return e("Trop d’essais. Réessayez dans 15 minutes.");const id=w.querySelector("#el_p").value,u=o.u[id];if(!u)return;
     if(await PBK(w.querySelector("#el_c").value,UB(u.s))!==u.h){rate();return e("Code de sécurité incorrect.")}clr();enCur=+id||id;enLast=Date.now();w.remove();render()};
-  w.querySelector("#el_ok").onclick=go;w.querySelector("#el_c").onkeydown=ev=>{if(ev.key==="Enter")go()};w.querySelector("#el_o").onclick=()=>{enCur=null;enLast=Date.now();w.remove()};w.querySelector("#el_c").focus()}
+  w.querySelector("#el_ok").onclick=go;w.querySelector("#el_c").onkeydown=ev=>{if(ev.key==="Enter")go()};w.querySelector("#el_o").onclick=()=>{enCur=null;enLast=Date.now();w.remove()};w.querySelector("#el_f").onclick=()=>{const id=w.querySelector("#el_p").value,pf=(db.profs||[]).find(z=>String(z.id)===String(id));if(!pf||!pf.cd)return e("Code enseignant indisponible sur cet appareil : connectez-vous à Internet, ouvrez le lien puis réessayez, ou contactez l’administration.");
+    const bx=w.querySelector(".lbox");bx.innerHTML='<h2 style="margin:0 0 6px">Code oublié</h2><div style="margin:0 0 12px;font-weight:700">'+esc(pf.nom)+'</div><div class="s" style="margin-bottom:8px">Saisissez votre code enseignant (remis par l’administration), puis créez un nouveau code de sécurité.</div><div style="display:grid;gap:8px"><input id="fr_c" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Code enseignant"><input id="fr_n" type="password" autocomplete="new-password" placeholder="Nouveau code de sécurité (4 caractères minimum)"><input id="fr_m" type="password" autocomplete="new-password" placeholder="Confirmez le nouveau code"></div><div id="fr_e" role="alert" style="color:#b3261e;min-height:18px;font-size:14px;margin-top:6px"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="fr_ok">Valider</button><button type="button" class="btnline" id="fr_x">Annuler</button></div>';
+    const e2=t=>{bx.querySelector("#fr_e").textContent=t};bx.querySelector("#fr_x").onclick=()=>{w.remove();ensLock()};
+    const go2=async()=>{if(bloque())return e2("Trop d’essais. Réessayez dans 15 minutes.");const v=bx.querySelector("#fr_c").value.trim();if(!v)return e2("Saisissez votre code enseignant.");const er=await ensActivate(pf,v,bx.querySelector("#fr_n").value,bx.querySelector("#fr_m").value,true);if(er)return e2(er);w.remove();render()};
+    bx.querySelector("#fr_ok").onclick=go2;bx.querySelectorAll("input").forEach(i=>i.onkeydown=ev=>{if(ev.key==="Enter")go2()});bx.querySelector("#fr_c").focus()};
+  w.querySelector("#el_c").focus()}
 if(ENS){["pointerdown","keydown","touchstart","scroll"].forEach(t=>document.addEventListener(t,()=>{if(enCur)enLast=Date.now()},{passive:true,capture:true}));
   setInterval(()=>{try{if(!Object.keys(enG().u).length)return;if(!enInit){enInit=1;ensLock();return}if(enCur&&Date.now()-enLast>3e5){ensLock();render()}}catch(e){}},3000);setTimeout(()=>{try{if(!enInit&&Object.keys(enG().u).length){enInit=1;ensLock()}}catch(e){}},600)}
 /* Lien enseignant : barre d'état du réseau et bouton « Terminer et quitter » (rouge / orange / vert) */
@@ -3092,7 +3103,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-17-compact";
+var SN_BUILD="2026-12-18-oubli";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){return fetch(location.pathname,{cache:"reload"}).catch(function(){})}).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
