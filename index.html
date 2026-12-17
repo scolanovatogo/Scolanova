@@ -346,9 +346,18 @@ const cyc=n=>NIV.indexOf(n)<4?1:2;
 let db,tab="menu",cur=null,q="",fc="",tmp=null,fillM=()=>{};
 const nextName=n=>{const k=db.classes.filter(c=>c.niveau===n).length;return cyc(n)===1?n+String.fromCharCode(65+k):n+(k+1)};
 function seed(){return{seq:1,classes:[],matieres:[],profs:[],eleves:[],notes:[],etab:etabDef()}}
-function load(){try{const r=localStorage.getItem(LS);if(r)return JSON.parse(r)}catch(e){}return seed()}
+/* Stockage compact : les notes sont enregistrées sous forme de listes [élève, matière, période, i1, i2, dv, cp] (environ 3 fois plus léger) ; en mémoire, rien ne change. */
+function packDb(d){const M=[],P=[],mi=Object.create(null),pi=Object.create(null),R=[],O=[],K=["e","m","p","i1","i2","dv","cp"];
+  for(const n of(d.notes||[])){let ok=n&&Object.keys(n).length===7;if(ok)for(const k of K)if(!(k in n)||n[k]===undefined){ok=false;break}
+    if(!ok){O.push(n);continue}
+    if(!(n.m in mi)){mi[n.m]=M.length;M.push(n.m)}if(!(n.p in pi)){pi[n.p]=P.length;P.push(n.p)}
+    R.push([n.e,mi[n.m],pi[n.p],n.i1,n.i2,n.dv,n.cp])}
+  return Object.assign({},d,{notes:[],nk:{M,P,R,O}})}
+function unpackDb(d){if(!d||!d.nk)return d;const{M,P,R,O}=d.nk;d.notes=R.map(a=>({e:a[0],m:M[a[1]],p:P[a[2]],i1:a[3],i2:a[4],dv:a[5],cp:a[6]})).concat(O||[]);delete d.nk;return d}
+function lsPut(){try{localStorage.setItem(LS,JSON.stringify(packDb(db)));window.__lsFull=0}catch(e){if(Date.now()-(window.__lsFull||0)>60000){window.__lsFull=Date.now();try{alert("⚠ La mémoire de cet appareil est pleine : vos dernières saisies ne sont pas enregistrées. Faites une sauvegarde (export) maintenant et contactez ScolaNova.")}catch(_){}}}}
+function load(){try{const r=localStorage.getItem(LS);if(r)return unpackDb(JSON.parse(r))}catch(e){}return seed()}
 function inscMig(){if(ENS||!db||db.inscMig)return;const f=x=>{if(!x.inscDate)x.inscDate="2026-09-16";if(!x.inscClasse)x.inscClasse=x.classe||"";if(!x.inscAnnee)x.inscAnnee="2026-2027"};(db.eleves||[]).forEach(f);(db.archives||[]).forEach(f);db.inscMig=1}
-function save(){if(window.__wipe)return;try{inscMig()}catch(e){}try{window.licFirstUse&&window.licFirstUse()}catch(e){}try{const ln=window.licName&&window.licName();if(ln&&db&&db.etab&&db.etab.nom!==ln)db.etab.nom=ln}catch(e){}try{localStorage.setItem(LS,JSON.stringify(db))}catch(e){}if(ENS&&!ensBusy)ensPush();else if(!ENS&&db&&db.sync&&db.sync.key&&DB_URL&&window.licOK&&window.licOK())autoRef();dsMark()}
+function save(){if(window.__wipe)return;try{inscMig()}catch(e){}try{window.licFirstUse&&window.licFirstUse()}catch(e){}try{const ln=window.licName&&window.licName();if(ln&&db&&db.etab&&db.etab.nom!==ln)db.etab.nom=ln}catch(e){}lsPut();if(ENS&&!ensBusy)ensPush();else if(!ENS&&db&&db.sync&&db.sync.key&&DB_URL&&window.licOK&&window.licOK())autoRef();dsMark()}
 const OUTPUT_TABS=new Set(["bulletin","stats","examen","emploi","listes"]);
 function requireLicensedOutput(feature){
   if(typeof ENS!=="undefined"&&ENS)return true;
@@ -2836,7 +2845,7 @@ $("#list").onclick=e=>{const b=e.target.closest(".row");if(!b)return;if(selMode)
 $("#back").onclick=()=>{const go=()=>{tab="menu";q="";fc="";render();scrollTo(0,0)};typeof commitNotes==="function"?commitNotes(go):go()};
 $("#nav").onclick=e=>{const b=e.target.closest("button");if(b){const dest=b.dataset.t;if(OUTPUT_TABS.has(dest)&&!requireLicensedOutput(({bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF"})[dest]))return;commitNotes(()=>{tab=dest;q="";fc="";render();scrollTo(0,0)})}};
 
-db=ENS?(()=>{try{const r=localStorage.getItem(LS);if(r)return JSON.parse(r)}catch(e){}return{classes:[],matieres:[],profs:[],eleves:[],notes:[],seq:1,etab:etabDef()}})():load();try{inscMig()}catch(e){}db.notes=db.notes||[];db.exams=db.exams||[];db.edt=db.edt||{refus:{},apm:{},jum:false,res:null};db.nat=db.nat||{};db.etab=db.etab||etabDef();
+db=ENS?(()=>{try{const r=localStorage.getItem(LS);if(r)return unpackDb(JSON.parse(r))}catch(e){}return{classes:[],matieres:[],profs:[],eleves:[],notes:[],seq:1,etab:etabDef()}})():load();try{inscMig()}catch(e){}db.notes=db.notes||[];db.exams=db.exams||[];db.edt=db.edt||{refus:{},apm:{},jum:false,res:null};db.nat=db.nat||{};db.etab=db.etab||etabDef();
 if(!ENS)initialiserMatriculesExistants();if(!ENS&&ensureCodes())save();
 if(ENS){document.body.classList.add("ens");ORDER.splice(0,ORDER.length,...(ENSX?["examen"]:["notes",...((db.xref||[]).length?["examen"]:[])]));tab=ENSX?"examen":"notes";try{const c=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(TOK)))));db.sync={url:DB_URL,key:String(c.k||"")};ensGeneration=String(c.g||"");ENS_KT=KTH||(()=>{try{return localStorage.getItem("scolanova-ens-kt")||""}catch(e){return ""}})();try{if(KTH)localStorage.setItem("scolanova-ens-kt",KTH)}catch(e){}}catch(e){}render();ensLoad()}else render();
 window.LOGOJ=window.LOGOJ||{};
@@ -3058,7 +3067,7 @@ function genPwd(){const A="ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz2345678
   window.licOK=ok;window.licShow=show;
   /* Nom officiel de l'établissement activé (vient de l'enregistrement créé par le générateur d'accès) */
   window.licName=()=>{const l=get();return l&&l.id&&l.k&&l.nom?String(l.nom).trim():""};
-  window.licApplyName=()=>{const n=window.licName();if(!n||typeof db==="undefined"||!db)return false;db.etab=db.etab||etabDef();if(db.etab.nom===n)return false;db.etab.nom=n;try{localStorage.setItem(LS,JSON.stringify(db))}catch(e){}return true};
+  window.licApplyName=()=>{const n=window.licName();if(!n||typeof db==="undefined"||!db)return false;db.etab=db.etab||etabDef();if(db.etab.nom===n)return false;db.etab.nom=n;lsPut();return true};
   /* Clé de synchronisation complète : dérivée du mot de passe, jamais transmise aux enseignants */
   window.licKd=()=>{const l=get();return l&&l.kd?l.kd:""};
   window.licEncKey=async()=>{const l=get();return l&&l.ek&&/^[0-9a-f]{64}$/i.test(l.ek)?l.ek:""};
@@ -3083,7 +3092,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-16-matr";
+var SN_BUILD="2026-12-17-compact";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){return fetch(location.pathname,{cache:"reload"}).catch(function(){})}).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
