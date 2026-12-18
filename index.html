@@ -1105,7 +1105,7 @@ function bulM2(C,p,D,k){
   const perf=[0,1,2].map(g=>{let s=0,c=0;rows.filter(o=>o.g===g&&o.x.mo!=null).forEach(o=>{s+=o.x.mp;c+=+o.m.coef});return c?s/c:null});
   const trims=PERS(C).map((pp,jj)=>{if(jj>PERS(C).indexOf(p))return{l:pp,v:null,rk:""};const d=bulData(C,pp),x=d.rows.find(y=>y.id===r.id);return{l:pp,v:x.mg,rk:x.mg!=null?ord(d.rkG[r.id]):""}});
   const mg=(PERS(C).indexOf(p)===PERS(C).length-1?[...annAll(C).values()].map(a=>a.v):D.rows.map(x=>x.mg)).filter(x=>x!=null);   // dernière période : moyennes annuelles
-  const ps=PERS(C),ix=ps.indexOf(p),all=ps.map(pp=>pp===p?r.mg:bulData(C,pp).rows.find(y=>y.id===r.id).mg).filter(v=>v!=null),ref=ix>=1&&ix===ps.length-1?(all.length?all.reduce((a,b)=>a+b,0)/all.length:null):r.mg,ml=[[12,"Tableau d’honneur"],[14,"Encouragements"],[15,"Félicitations"]].map(t=>ref!=null&&ref>=t[0]?t[1]:"---");
+  const ps=PERS(C),ix=ps.indexOf(p),all=ps.map(pp=>pp===p?r.mg:bulData(C,pp).rows.find(y=>y.id===r.id).mg).filter(v=>v!=null),ref=ix>=1&&ix===ps.length-1?(all.length?all.reduce((a,b)=>a+b,0)/all.length:null):r.mg,ml=[[12,"Tableau d’honneur"],[14,"Félicitations"],[16,"Encouragements"]].map(t=>ref!=null&&ref>=t[0]?t[1]:"---");
   if(ix>=1&&ix===ps.length-1&&ref!=null)M.trav=appr(ref);   // dernière période : appréciation de la moyenne annuelle
   const an=ix===ps.length-1?(annAll(C).get(r.id)||{}):{};
   return{ml,M,rows,perf,trims,an,mx:mg.length?Math.max(...mg):null,mn:mg.length?Math.min(...mg):null,av:mg.length?mg.reduce((a,b)=>a+b,0)/mg.length:null,no:String(k+1).padStart(3,"0"),rk:M.rk?ord(M.rk.split("/")[0]):""};
@@ -1181,10 +1181,13 @@ function bulPDF(C,p,all){
   return doc;
 }
 function anneeSco(){const d=new Date(),y=d.getFullYear(),a=d.getMonth()>=8?y:y-1;return a+"-"+(a+1)}
-const sst={c:"",p:"",v:"s",seuil:5};
+const sst={c:"",p:"",v:"s",seuil:5,g:"p"};
 function bulLayout(rows){const g=[[],[],[]];rows.forEach(r=>g[r.g].push(r));const o=[...g[0]];while(o.length<7)o.push({pad:1});[g[1],g[2]].forEach(a=>{if(!a.length)return;o.push({sp:1});o.push(...a)});while(o.length<13)o.push({pad:1});return o}
 const LV=S=>({ac:["Admis de la composition",S.ac,10],jc:["Ajournés de la composition",S.jc,10],ap:["Admis de la période",S.ad,S.thr],jp:["Ajournés de la période",S.aj,S.thr]});
 function reusRows(l,thr){const f=sx=>{const L=sx?l.filter(r=>r.e.sexe===sx):l,n=L.length,ok=L.filter(r=>r.ref>=thr).length;return[n,ok,n-ok,n?ok/n*100:0,n?(n-ok)/n*100:0]},R=[f("Féminin"),f("Masculin"),f()],pc=x=>(Math.round(x*100)/100).toFixed(2).replace(".",",")+"%";return[["Composants",...R.map(x=>x[0]),...R.map(x=>x[0])],["Ont la moy. / Pas de moy.",...R.map(x=>x[1]),...R.map(x=>x[2])],["Pourcentage",...R.map(x=>pc(x[3])),...R.map(x=>pc(x[4]))]]}
+const CG_G={p:"période",c:"composition"};
+function cgSets(S,g){const c=g==="c",th=c?10:S.thr,A=c?S.ac:S.ad,J=c?S.jc:S.aj,w=c?"de la composition":"de la période";return{th,w,t:[["Classement général — "+(c?"Composition":"Période")+" · Admis "+w+" ("+A.length+" sur "+S.els.length+" · seuil "+fm(th)+")",A],["Classement général — "+(c?"Composition":"Période")+" · Ajournés "+w+" ("+J.length+" sur "+S.els.length+" · seuil "+fm(th)+")",J]]}}
+const cgTbl=(t,l)=>`<div class="s" style="padding:12px 0 6px"><b>${esc(t)}</b></div><div style="overflow-x:auto"><table class="st"><thead><tr><th>N°</th><th>Nom et prénoms</th><th>Sexe</th><th>Moyenne</th><th>Rang</th></tr></thead><tbody>${l.map((r,i)=>`<tr><td>${i+1}</td><td class="l">${esc(r.e.nom.toUpperCase()+" "+r.e.prenom)}</td><td>${esc(r.e.sexe)}</td><td>${fm(r.ref)}</td><td>${ord(r.rk)}</td></tr>`).join("")||'<tr><td colspan="5">Aucun élève</td></tr>'}</tbody></table></div>`;
 const reusT=(t,l,thr)=>`<div class="s" style="padding:12px 0 4px"><b>${t}</b></div><div style="overflow-x:auto"><table class="st"><thead><tr><th></th><th colspan="3">RÉUSSITE</th><th colspan="3">ÉCHEC</th></tr><tr><th></th>${"<th>Fille</th><th>Garçon</th><th>Total</th>".repeat(2)}</tr></thead><tbody>${reusRows(l,thr).map(r=>`<tr><td class="l">${r[0]}</td>${r.slice(1).map(x=>`<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 const EXN={BEPC:["3e"],Probatoire:NIV.filter(n=>/^Première/.test(n)),"Bac 2":NIV.filter(n=>/^Terminale/.test(n))};
 const exTypes=()=>Object.keys(EXN).filter(t=>db.classes.some(c=>EXN[t].includes(c.niveau)));
@@ -1740,19 +1743,21 @@ function renderStats(){
   let body;
   if(sst.v==="s"){const R=statRows(S);body=`<div class="stwrap"><table class="st"><thead><tr><th class="corner" rowspan="2">Matière</th>${S.cols.map((c,i)=>`<th colspan="2" class="k${i%6} gs">${esc(c.m)}</th>`).join("")}</tr><tr>${S.cols.map((c,i)=>`<th class="k${i%6} gs">G</th><th class="k${i%6}">F</th>`).join("")}</tr></thead><tbody>${R.map(r=>`<tr><td class="l">${esc(r.l)}</td>${r.v.map((x,j)=>`<td class="k${(r.s?j:j>>1)%6}${r.s||j%2===0?" gs":""}"${r.s?' colspan="2"':""}>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div><div class="s" style="padding-top:6px">G = garçons, F = filles. Chaque matière a sa couleur (garçons et filles ensemble). La première colonne et les deux premières lignes restent affichées quand vous faites glisser le tableau. Statistiques de la composition.</div>${abandonsHTML(C)}${reusT("Réussite et échec — composition seule (compos × coefficients, seuil 10)",S.cmp,10)}${reusT("Réussite et échec — moyenne de la période (seuil "+fm(S.thr)+")",S.per,S.thr)}${extHTML(S)}`}
   else if(sst.v==="n"){body=incBody(C,sst.p)}
+  else if(sst.v==="cg"){const g=sst.g==="c"?"c":"p",K=cgSets(S,g),b2=(k,t)=>`<button class="btnline" data-g="${k}" style="flex:1;${g===k?on:""}">${t}</button>`;body=`<div class="nav2" style="padding:0 0 4px;gap:6px">${b2("p","Période")}${b2("c","Composition")}</div>${K.t.map(x=>cgTbl(x[0],x[1])).join("")}`}
   else{const V=LV(S)[sst.v],l=V[1];body=`<div class="s" style="padding:4px 0 8px">${V[0]} : ${l.length} sur ${S.els.length} · seuil ${fm(V[2])}</div><div style="overflow-x:auto"><table class="st"><thead><tr><th>N°</th><th>Nom et prénoms</th><th>Sexe</th><th>Moyenne</th><th>Rang</th></tr></thead><tbody>${l.map((r,i)=>`<tr><td>${i+1}</td><td class="l">${esc(r.e.nom.toUpperCase()+" "+r.e.prenom)}</td><td>${esc(r.e.sexe)}</td><td>${fm(r.ref)}</td><td>${ord(r.rk)}</td></tr>`).join("")||'<tr><td colspan="5">Aucun élève</td></tr>'}</tbody></table></div>`}
-  L.innerHTML=`<li class="bul stz" style="padding:12px 14px"><div class="nav2" style="padding:0 0 10px;flex-wrap:wrap;gap:6px">${chip("s","Statistiques")}${chip("n","Notes incomplètes")}${chip("ac","Admis compo")}${chip("jc","Ajournés compo")}${chip("ap","Admis période")}${chip("jp","Ajournés période")}</div>${body}<div class="nav2" style="padding:10px 0 0"><button class="btnline" id="spdf">PDF</button><button class="btnline" id="sfm">Fermer</button></div><div class="s" id="smsg" role="status" style="padding-top:6px"></div></li>`;
+  L.innerHTML=`<li class="bul stz" style="padding:12px 14px"><div class="nav2" style="padding:0 0 10px;flex-wrap:wrap;gap:6px">${chip("s","Statistiques")}${chip("n","Notes incomplètes")}${chip("ac","Admis compo")}${chip("jc","Ajournés compo")}${chip("ap","Admis période")}${chip("jp","Ajournés période")}${chip("cg","Classement général")}</div>${body}<div class="nav2" style="padding:10px 0 0"><button class="btnline" id="spdf">PDF</button><button class="btnline" id="sfm">Fermer</button></div><div class="s" id="smsg" role="status" style="padding-top:6px"></div></li>`;
   {const w=L.querySelector(".stwrap"),r1=w&&w.querySelector("thead tr");if(r1)w.style.setProperty("--h1",r1.offsetHeight+"px")}
   L.querySelectorAll("[data-v]").forEach(b=>b.onclick=()=>{sst.v=b.dataset.v;renderStats()});
+  L.querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{sst.g=b.dataset.g;renderStats()});
   if(sst.v==="n")incBind(C,sst.p);
-  $("#sfm").onclick=()=>{tab="accueil";render();scrollTo(0,0)};$("#spdf").onclick=()=>saveDoc(statPDF(C,sst.p,sst.v),"Stats-"+sst.v+"-"+C.classe+"-"+sst.p+".pdf",t=>{$("#smsg").textContent=t});
+  $("#sfm").onclick=()=>{tab="accueil";render();scrollTo(0,0)};$("#spdf").onclick=()=>saveDoc(statPDF(C,sst.p,sst.v),"Stats-"+(sst.v==="cg"?"classement-"+(sst.g==="c"?"compo":"periode"):sst.v)+"-"+C.classe+"-"+sst.p+".pdf",t=>{$("#smsg").textContent=t});
 }
 function statPDF(C,p,v){
   if(window.licTrial&&window.licTrial())return null;
   const J=window.jspdf&&window.jspdf.jsPDF;if(!J||!window.snPdfOK())return null;
   const S=statData(C,p),E=db.etab,doc=new J({unit:"mm",format:"a4",orientation:v==="s"?"l":"p"}),W=doc.internal.pageSize.getWidth();
   doc.setFont("times","bold").setFontSize(10).text([E.nom||"","Année scolaire "+anneeSco()],W/2,12,{align:"center"});
-  const t=v==="n"?"Notes incomplètes — "+p+" — Classe : "+C.classe:v==="s"?"Statistiques de la composition du "+p+" — Classe : "+C.classe:LV(S)[v][0]+" — "+p+" — Classe : "+C.classe+" (seuil "+fm(LV(S)[v][2])+")";
+  const t=v==="cg"?"Classement général — "+(sst.g==="c"?"Composition":"Période")+" du "+p+" — Classe : "+C.classe:v==="n"?"Notes incomplètes — "+p+" — Classe : "+C.classe:v==="s"?"Statistiques de la composition du "+p+" — Classe : "+C.classe:LV(S)[v][0]+" — "+p+" — Classe : "+C.classe+" (seuil "+fm(LV(S)[v][2])+")";
   doc.setFontSize(11).text(t,W/2,24,{align:"center"});
   const st={font:"times",fontStyle:"bold",fontSize:7.5,cellPadding:1,lineColor:0,lineWidth:.2,textColor:0,halign:"center",fillColor:255};
   if(v==="s"){const R=statRows(S);
@@ -1763,6 +1768,8 @@ function statPDF(C,p,v){
     const rt=(t,l,th)=>{const y=doc.lastAutoTable.finalY+9;doc.setFont("times","bold").setFontSize(9).text(t,8,y-2);doc.autoTable({headStyles:{fillColor:[31,78,160],textColor:255},alternateRowStyles:{fillColor:[219,231,251]},startY:y,theme:"grid",styles:{...st,fontSize:8},margin:{left:8,right:8},tableWidth:170,columnStyles:{0:{halign:"left",cellWidth:44}},head:[["",{content:"RÉUSSITE",colSpan:3},{content:"ÉCHEC",colSpan:3}],["","Fille","Garçon","Total","Fille","Garçon","Total"]],body:reusRows(l,th).map(r=>r.map(String))})};
     rt("Réussite et échec — composition seule (seuil 10)",S.cmp,10);rt("Réussite et échec — moyenne de la période (seuil "+fm(S.thr)+")",S.per,S.thr);xt(doc,S,st)}
   else if(v==="n"){const l=incompl(C,p);doc.autoTable({headStyles:{fillColor:[31,78,160],textColor:255},alternateRowStyles:{fillColor:[219,231,251]},startY:29,theme:"grid",styles:{...st,fontSize:8},margin:{left:10,right:10},columnStyles:{1:{halign:"left"},4:{halign:"left"}},head:[["N°","Nom et prénoms","Notes","Manquantes","Détail"]],body:l.map((r,i)=>{const g={};r.miss.forEach(x=>(g[x.m]=g[x.m]||[]).push(NB_L[x.f]));return[i+1,(r.e.nom||"").toUpperCase()+" "+(r.e.prenom||"")+"",r.n+"/"+r.tot,r.miss.length,Object.keys(g).map(m=>m+" ("+g[m].join(", ")+")").join(" ; ")]})})}
+  else if(v==="cg"){const K=cgSets(S,sst.g==="c"?"c":"p");let y=29;K.t.forEach((x,i)=>{if(i&&y>250){doc.addPage();y=20}doc.setFont("times","bold").setFontSize(10).text(x[0],12,y,{maxWidth:W-24});
+      doc.autoTable({headStyles:{fillColor:[31,78,160],textColor:255},alternateRowStyles:{fillColor:[219,231,251]},startY:y+4,theme:"grid",styles:{...st,fontSize:9},margin:{left:12,right:12},columnStyles:{1:{halign:"left"}},head:[["N°","Nom et prénoms","Sexe","Moyenne","Rang"]],body:x[1].length?x[1].map((r,j)=>[j+1,r.e.nom.toUpperCase()+" "+r.e.prenom,r.e.sexe,fm(r.ref),ord(r.rk)]):[[{content:"Aucun élève",colSpan:5}]]});y=doc.lastAutoTable.finalY+10})}
   else{const l=LV(S)[v][1];
     doc.autoTable({headStyles:{fillColor:[31,78,160],textColor:255},alternateRowStyles:{fillColor:[219,231,251]},startY:29,theme:"grid",styles:{...st,fontSize:9},margin:{left:12,right:12},columnStyles:{1:{halign:"left"}},head:[["N°","Nom et prénoms","Sexe","Moyenne","Rang"]],body:l.map((r,i)=>[i+1,r.e.nom.toUpperCase()+" "+r.e.prenom,r.e.sexe,fm(r.ref),ord(r.rk)])})}
   return doc;
@@ -3220,7 +3227,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-18-final8";
+var SN_BUILD="2026-12-18-final10";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){return fetch(location.pathname,{cache:"reload"}).catch(function(){})}).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
