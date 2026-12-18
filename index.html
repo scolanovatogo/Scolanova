@@ -1804,7 +1804,7 @@ async function syOpen(v,aad){if(!v||typeof v!=="object"||v._enc!==2||typeof v.iv
 /* anciennes notes (avant la migration) : clé dérivée de l’adresse, sans AAD — lues une seule fois puis effacées du serveur */
 async function syLegacyOpen(v){const secret=String((db.sync||{}).key||"");if(syLegacyCache.k!==secret)syLegacyCache={k:secret,p:(async()=>{const b=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),"PBKDF2",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:new TextEncoder().encode("scolanova-remote-data-v1"),iterations:100000},b,{name:"AES-GCM",length:256},false,["decrypt"])})()};const key=await syLegacyCache.p;return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:fromB64(v.iv)},key,fromB64(v.data))))}
 async function syPut(p,d){const r=await fetch(syUrl(p),{method:"PUT",body:JSON.stringify(await sySeal(d,p))});if(!r.ok)throw new Error(r.status);return r.json()}
-async function syPatch(p,d,ms){const out={};for(const [k,v] of Object.entries(d||{}))out[k]=await sySeal(v,p+"/"+k);const r=await fetchT(syUrl(p),{method:"PATCH",body:JSON.stringify(out)},ms||60000);if(!r.ok)throw new Error(r.status);return r.json()}
+async function syPatch(p,d,ms){const out={};for(const [k,v] of Object.entries(d||{}))out[k]=await sySeal(v,p+"/"+k);const r=await fetchT(syUrl(p),{method:"PATCH",body:JSON.stringify(out)},ms||900000);if(!r.ok)throw new Error(r.status);return r.json()}
 /* document unique (listes, lien enseignant) : refusé s’il n’est pas chiffré avec la bonne clé et pour CET emplacement */
 async function syGet(p){const r=await fetch(syUrl(p));if(!r.ok)throw new Error(r.status);const v=await r.json();if(v===null||v===undefined)return null;return syOpen(v,p)}
 const notesMigrated=()=>{try{return localStorage.getItem(NOTES_FLAG)==="1"}catch(e){return false}};
@@ -2030,7 +2030,7 @@ function mgVoirConflits(){
   document.body.appendChild(d);draw();if(document.getElementById("mg_dlg"))d.showModal()}
 /*FUSION-END*/
 async function dsPull(meta){
-  const r=await fetchT(dsUrl("dbv"),{},600000);if(!r.ok)throw new Error(r.status);
+  const r=await fetchT(dsUrl("dbv"),{},3600000);if(!r.ok)throw new Error(r.status);
   const d=dsNorm(await dsUnpack(await r.json())),keep={sync:db.sync};
   dsApplying=true;try{db=d;db.sync=keep.sync;save()}finally{dsApplying=false}
   mgBaseSet(db);const S=dsGet();S.base=meta.t;S.dirty=false;S.last=Date.now();dsSet(S);
@@ -2038,7 +2038,7 @@ async function dsPull(meta){
 async function dsPush(meta){
   const c0=dsChg,t=Math.max(Date.now(),(meta?meta.t:0)+1),envoi=JSON.parse(JSON.stringify(db)),pk=await dsPack(),dev=dsGet().dev||(()=>{const S=dsGet();S.dev=Math.random().toString(36).slice(2,10);dsSet(S);return S.dev})();
   const body={dbv:{t,by:dev,...pk},dbm:{t,by:dev,n:{c:db.classes.length,e:db.eleves.length,p:db.profs.length,o:db.notes.length}}};
-  const bs=JSON.stringify(body);dsInfo="envoi de "+Math.max(1,Math.round(bs.length/1024))+" Ko";try{netBar()}catch(e){}const r=await fetchT(dsRoot()+".json",{method:"PATCH",body:bs},Math.min(900000,60000+bs.length*0.5));if(!r.ok)throw new Error(r.status);
+  const bs=JSON.stringify(body);dsInfo="envoi de "+Math.max(1,Math.round(bs.length/1024))+" Ko";try{netBar()}catch(e){}const r=await fetchT(dsRoot()+".json",{method:"PATCH",body:bs},Math.min(7200000,300000+bs.length*3));if(!r.ok)throw new Error(r.status);
   mgBaseSet(envoi);const S=dsGet();S.base=t;if(c0===dsChg)S.dirty=false;S.last=Date.now();dsSet(S);
   if(!S.dirty)netBar("ok")}
 function dsBackup(){const backup=Object.assign({},db);delete backup.sync;const blob=new Blob([JSON.stringify(backup)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="scolanova-sauvegarde-avant-synchro-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),1500)}
@@ -2046,7 +2046,7 @@ function dsChoice(meta){return new Promise(res=>{const n=meta.n||{},d=document.c
   d.innerHTML=`<p style="margin:0 0 8px"><b>Deux versions des données</b></p><p style="margin:0 0 14px" class="s">Le serveur a été modifié depuis un autre appareil (${n.e??"?"} élèves, ${n.c??"?"} classes) et ce téléphone contient aussi des changements non envoyés (${db.eleves.length} élèves, ${db.classes.length} classes). Que garder ?</p><div style="display:grid;gap:8px"><button type="button" class="btnline" id="dc_k">Garder ce téléphone (remplace le serveur)</button><button type="button" class="btnline" id="dc_s">Prendre le serveur (remplace ce téléphone ; une sauvegarde est téléchargée)</button><button type="button" class="btnline" id="dc_l">Décider plus tard</button></div>`;
   document.body.appendChild(d);const f=v=>{d.close();d.remove();res(v)};d.querySelector("#dc_k").onclick=()=>f("keep");d.querySelector("#dc_s").onclick=()=>f("server");d.querySelector("#dc_l").onclick=()=>f("later");d.oncancel=()=>f("later");d.showModal()})}
 const dsOccupe=()=>(tab==="notes"&&!!nst.d)||!!document.querySelector("dialog[open]")||!!(document.activeElement&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)&&document.activeElement.closest("#list,#form"));
-const dsMeta=async()=>{const r=await fetchT(dsUrl("dbm"),{},30000);if(!r.ok)throw new Error(r.status);return r.json()};
+const dsMeta=async()=>{const r=await fetchT(dsUrl("dbm"),{},120000);if(!r.ok)throw new Error(r.status);return r.json()};
 /* envoie seulement si personne n'a modifié le serveur entre-temps */
 async function dsPushSur(meta){const m=await dsMeta();if((m?m.t:0)!==(meta?meta.t:0))throw new Error("course");if(m&&m.n&&+m.n.e>=20&&db.eleves.length<+m.n.e*0.7)throw new Error("reduit");await dsPush(meta)}
 async function dsSync(force){
@@ -2057,7 +2057,7 @@ async function dsSync(force){
     const base=S.base?mgBaseGet():null;
     if(empty&&!base){await dsPull(meta);return true}
     if(S.base&&!S.dirty){await dsPull(meta);if((db.conflits||[]).length)setTimeout(()=>{mgVoirConflits();mgAvis()},300);return true}
-    const r=await fetchT(dsUrl("dbv"),{},600000);if(!r.ok)throw new Error(r.status);const remote=dsNorm(await dsUnpack(await r.json()));
+    const r=await fetchT(dsUrl("dbv"),{},3600000);if(!r.ok)throw new Error(r.status);const remote=dsNorm(await dsUnpack(await r.json()));
     const c0=dsChg,M=mgMerge(base,db,remote),keep=db.sync;
     if(c0!==dsChg)return false;
     const change=!mgEq(Object.assign({},M.db,{seq:0}),Object.assign({},remote,{seq:0,sync:undefined}));
@@ -2293,12 +2293,12 @@ function printCodes(){ensureCodes();save();const w=window.open("","_blank");if(!
 async function syncRef(){if(ensureCodes())save();const cds=await Promise.all(db.profs.map(q=>shaHex(q.id+"|"+q.code)));return syPut("ref",{etab:{nom:db.etab.nom},classes:db.classes.map(c=>({id:c.id,classe:c.classe,niveau:c.niveau,cycle:c.cycle})),matieres:db.matieres.map(x=>({id:x.id,matiere:x.matiere,niveau:x.niveau,coef:x.coef,vol:x.vol})),eleves:db.eleves.map(e=>({id:e.id,nom:e.nom,prenom:e.prenom,sexe:e.sexe,classe:e.classe})),profs:db.profs.map((q,i)=>({id:q.id,nom:q.nom,fam:q.fam,pre:q.pre,ens:q.ens||[],titulaire:q.titulaire||"",cd:cds[i]})),exams:refExams(),t:Date.now()})}
 function autoRef(){markDirty();clearTimeout(refT);refT=setTimeout(flushRef,1500)}
 const ensMsg=t=>{ensSt=t;const l=$("#lead");if(l)l.textContent=t};
-function ensPush(now){if(ensExpired)return;markDirty();clearTimeout(ensT);ensT=setTimeout(async()=>{if(window.__xLoad){setTimeout(ensPush,600);return}if(window.__ensSend){window.__ensAgain=1;return}window.__ensSend=1;let tot=0,done=0;const d0=dirty,mp={},em=new Map((db.eleves||[]).map(y=>[y.id,y])),QX=id=>{const y=em.get(id);return y?{q:nzq(y),c:y.classe}:{}};db.notes.forEach(n=>{mp[[n.e,n.m,n.p].map(x=>encodeURIComponent(x).replace(/\./g,"%2E")).join("~")]=Object.assign({e:n.e,m:n.m,p:n.p,i1:n.i1,i2:n.i2,dv:n.dv,cp:n.cp},QX(n.e))});Object.keys(db.xn||{}).forEach(kk=>{try{const a=JSON.parse(kk),oo=(db.xo||{})[kk];let v=db.xn[kk];if(oo!=null&&oo!==""&&v!=null&&v!==""&&String(v)!==String(oo))v=oo;if(!Array.isArray(a)||v===""||v==null)return;const q={e:"xb"+a[0]+"-"+a[1],m:String(a[2]),p:"EXB"};mp[noteKeyOf(q)]={e:q.e,m:q.m,p:q.p,i1:"",i2:"",dv:"",cp:String(v)}}catch(e){}});try{
+function ensPush(now){if(ensExpired)return;markDirty();clearTimeout(ensT);ensT=setTimeout(async()=>{if(window.__xLoad){setTimeout(ensPush,600);return}if(navigator.onLine===false){ensFail=true;try{netBar()}catch(e){}ensMsg("Hors connexion : vos notes sont enregistrées sur ce téléphone. Elles partiront automatiquement dès que la connexion reviendra.");return}if(window.__ensSend){window.__ensAgain=1;return}window.__ensSend=1;let tot=0,done=0;const d0=dirty,mp={},em=new Map((db.eleves||[]).map(y=>[y.id,y])),QX=id=>{const y=em.get(id);return y?{q:nzq(y),c:y.classe}:{}};db.notes.forEach(n=>{mp[[n.e,n.m,n.p].map(x=>encodeURIComponent(x).replace(/\./g,"%2E")).join("~")]=Object.assign({e:n.e,m:n.m,p:n.p,i1:n.i1,i2:n.i2,dv:n.dv,cp:n.cp},QX(n.e))});Object.keys(db.xn||{}).forEach(kk=>{try{const a=JSON.parse(kk),oo=(db.xo||{})[kk];let v=db.xn[kk];if(oo!=null&&oo!==""&&v!=null&&v!==""&&String(v)!==String(oo))v=oo;if(!Array.isArray(a)||v===""||v==null)return;const q={e:"xb"+a[0]+"-"+a[1],m:String(a[2]),p:"EXB"};mp[noteKeyOf(q)]={e:q.e,m:q.m,p:q.p,i1:"",i2:"",dv:"",cp:String(v)}}catch(e){}});try{
       if(!(await ensLinkIsCurrent())){ensExpired=true;clearTimeout(ensT);ensMsg("Lien expiré ou remplacé : la période de saisie est terminée, ou l’administration a généré un nouveau lien. Vos notes ne seront pas envoyées. Demandez le lien actuel.");return}
       const SK="scolanova-ens-envoi-"+LS+"-"+String((db.sync||{}).key||"").slice(0,12)+"-"+String(ensGeneration||"").slice(0,12);let sent={};try{sent=JSON.parse(localStorage.getItem(SK)||"{}")}catch(e){}
       const sv=()=>{try{localStorage.setItem(SK,JSON.stringify(sent))}catch(e){}},todo=Object.keys(mp).filter(k=>sent[k]!==JSON.stringify(mp[k]));tot=todo.length;
-      for(let i=0;i<todo.length;i+=25){const part={},ks=todo.slice(i,i+25);ks.forEach(k=>part[k]=mp[k]);await syPatch("notes",part,40000);ks.forEach(k=>sent[k]=JSON.stringify(mp[k]));sv();done+=ks.length;if(tot>25)ensMsg("Envoi des notes… "+done+"/"+tot)}
-      if(tot){try{const rv=await fetchT(syUrl("notes")+"?shallow=true",{},25000);if(rv.ok){const sh=(await rv.json())||{},miss=todo.filter(k=>!(k in sh));if(miss.length){miss.forEach(k=>delete sent[k]);sv();throw new Error("manquantes")}}}catch(e){if(e&&e.message==="manquantes")throw e}}
+      for(let i=0;i<todo.length;i+=100){const part={},ks=todo.slice(i,i+100);ks.forEach(k=>part[k]=mp[k]);await syPatch("notes",part,600000);ks.forEach(k=>sent[k]=JSON.stringify(mp[k]));sv();done+=ks.length;if(tot>100)ensMsg("Envoi des notes… "+done+"/"+tot)}
+      if(tot){try{const rv=await fetchT(syUrl("notes")+"?shallow=true",{},120000);if(rv.ok){const sh=(await rv.json())||{},miss=todo.filter(k=>!(k in sh));if(miss.length){miss.forEach(k=>delete sent[k]);sv();throw new Error("manquantes")}}}catch(e){if(e&&e.message==="manquantes")throw e}}
       ensFail=false;markClean(d0);ensMsg("Notes envoyées à l’administration ("+Object.keys(mp).length+" note(s)).")
     }catch(e){ensFail=true;netBar();ensMsg(done>0?done+" note(s) sur "+tot+" envoyée(s) : connexion lente ou coupée, nouvel essai automatique. Gardez cette page ouverte.":"Impossible de vérifier le lien ou d’envoyer les notes. Vérifiez la connexion ; nouvel essai automatique. Les notes restent enregistrées sur ce téléphone.")}finally{window.__ensSend=0;if(window.__ensAgain){window.__ensAgain=0;ensPush(true)}}},now===true?0:500)}
 async function ensLoad(){ensBusy=true;try{
@@ -2669,9 +2669,14 @@ function ficheData(e,arch){
   const nr="Non renseignée";
   return{nom:(e.nom||"").toUpperCase(),prenom:e.prenom||"",mat:matriculeAffiche(e.matricule)||"—",sexe:e.sexe||"—",naiss:fmtD(e.naissance)||"—",
     idate:fmtD(e.inscDate)||nr,iannee:e.inscAnnee||anneeDe(e.inscDate)||nr,iclasse:e.inscClasse||nr,
-    sit:arch?"Archivé : "+e.decision+" ("+e.annee+")":"Élève de "+e.classe+" ("+anneeSco()+")",rows}
+    statut:arch?"Archivé — "+e.decision+(e.periode?" ("+e.periode+")":"")+" · "+e.annee:"Actif — dans l’établissement",
+    sit:arch?"Archivé : "+e.decision+" ("+e.annee+")":"Élève de "+e.classe+" ("+anneeSco()+")",rows,moy:arch?null:ficheMoy(e)}
 }
-function ficheLignes(F){return[["Nom",F.nom],["Prénoms",F.prenom],["Matricule",F.mat],["Sexe",F.sexe],["Date de naissance",F.naiss],["Date d’inscription",F.idate],["Année d’inscription",F.iannee],["Classe d’inscription",F.iclasse],["Situation actuelle",F.sit]]}
+/* moyennes de l'année en cours : une ligne par période, puis la moyenne annuelle */
+function ficheMoy(e){try{const C=db.classes.find(c=>c.classe===e.classe);if(!C)return null;const PP=PERS(C),out=[],vs=[];
+  PP.forEach(p=>{const D=bulData(C,p),r=D.rows.find(x=>x.id===e.id),mg=r&&r.mg!=null?r.mg:null;if(mg!=null)vs.push(mg);out.push([p,mg==null?"—":fm(mg),mg==null?"":String(D.rkG[e.id]||"")]) });
+  out.push(["Moyenne annuelle",vs.length?fm(vs.reduce((a,b)=>a+b,0)/vs.length)+(vs.length<PP.length?" (sur "+vs.length+" période"+(vs.length>1?"s":"")+")":""):"—",""]);return out}catch(x){return null}}
+function ficheLignes(F){return[["Nom",F.nom],["Prénoms",F.prenom],["Matricule",F.mat],["Sexe",F.sexe],["Date de naissance",F.naiss],["Date d’inscription",F.idate],["Année d’inscription",F.iannee],["Classe d’inscription",F.iclasse],["Statut",F.statut],["Situation actuelle",F.sit]]}
 function fichePDF(F){
   const J=window.jspdf&&window.jspdf.jsPDF;if(!J||!window.snPdfOK())return null;
   const E=db.etab,doc=new J({unit:"mm",format:"a4"}),W=doc.internal.pageSize.getWidth();
@@ -2682,6 +2687,8 @@ function fichePDF(F){
   let y=doc.lastAutoTable.finalY+10;
   doc.setFont("times","bold").setFontSize(11).text("Parcours de l’élève",18,y);
   doc.autoTable({startY:y+3,theme:"grid",styles:st,margin:{left:18,right:18},headStyles:{fillColor:[31,78,160],textColor:255,halign:"center"},alternateRowStyles:{fillColor:[219,231,251]},columnStyles:{0:{cellWidth:32,halign:"center"},1:{cellWidth:34,halign:"center"}},head:[["Année scolaire","Classe","Résultat"]],body:F.rows});
+  if(F.moy){y=doc.lastAutoTable.finalY+10;if(y>235){doc.addPage();y=25}doc.setFont("times","bold").setFontSize(11).text("Moyennes de l’année en cours ("+anneeSco()+")",18,y);
+    doc.autoTable({startY:y+3,theme:"grid",styles:st,margin:{left:18,right:18},headStyles:{fillColor:[31,78,160],textColor:255,halign:"center"},columnStyles:{0:{cellWidth:60},1:{halign:"center"},2:{cellWidth:25,halign:"center"}},head:[["Période","Moyenne /20","Rang"]],body:F.moy})}
   y=doc.lastAutoTable.finalY+14;if(y>255){doc.addPage();y=30}
   doc.setFont("times","bold").setFontSize(10).text("Le Directeur",W-45,y,{align:"center"});
   doc.setFont("times","normal").setFontSize(8).text("Édité le "+fmtD(new Date().toISOString().slice(0,10)),18,285);
@@ -2693,7 +2700,7 @@ function ficheOpen(id,arch){
   const F=ficheData(src,!!arch),d=document.createElement("dialog");
   d.style.cssText="max-width:520px;width:94vw;max-height:92vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:18px";
   const td="style=\"text-align:left;white-space:normal\"";
-  d.innerHTML=`<b style="font-size:1.1rem">Fiche de l’élève</b><div class="s" style="padding:2px 0 10px">${esc(F.sit)}</div><div style="overflow-x:auto"><table class="st"><tbody>${ficheLignes(F).map(r=>`<tr><td ${td}><b>${esc(r[0])}</b></td><td ${td}>${esc(r[1])}</td></tr>`).join("")}</tbody></table></div><div style="padding:14px 0 4px"><b>Parcours</b></div><div style="overflow-x:auto"><table class="st"><thead><tr><th>Année scolaire</th><th>Classe</th><th>Résultat</th></tr></thead><tbody>${F.rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td ${td}>${esc(r[2])}</td></tr>`).join("")}</tbody></table></div><div class="s" style="padding-top:6px">Le parcours s’enrichit à chaque mise à jour de fin d’année. La date et la classe d’inscription se complètent dans la modification de l’élève.</div><div class="s" id="fi_m" role="status"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button type="button" class="btnline" id="fi_p">PDF</button><button type="button" class="btnline" id="fi_x">Fermer</button></div>`;
+  d.innerHTML=`<b style="font-size:1.1rem">Fiche de l’élève</b><div class="s" style="padding:2px 0 10px">${esc(F.sit)}</div><div style="overflow-x:auto"><table class="st"><tbody>${ficheLignes(F).map(r=>`<tr><td ${td}><b>${esc(r[0])}</b></td><td ${td}>${esc(r[1])}</td></tr>`).join("")}</tbody></table></div><div style="padding:14px 0 4px"><b>Parcours</b></div><div style="overflow-x:auto"><table class="st"><thead><tr><th>Année scolaire</th><th>Classe</th><th>Résultat</th></tr></thead><tbody>${F.rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td ${td}>${esc(r[2])}</td></tr>`).join("")}</tbody></table></div>${F.moy?`<div style="padding:14px 0 4px"><b>Année en cours (${esc(anneeSco())}) : moyennes</b></div><div style="overflow-x:auto"><table class="st"><thead><tr><th>Période</th><th>Moyenne /20</th><th>Rang</th></tr></thead><tbody>${F.moy.map(r=>`<tr><td ${td}>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}</tbody></table></div>`:""}<div class="s" style="padding-top:6px">Le parcours s’enrichit à chaque mise à jour de fin d’année. La date et la classe d’inscription se complètent dans la modification de l’élève.</div><div class="s" id="fi_m" role="status"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button type="button" class="btnline" id="fi_p">PDF</button><button type="button" class="btnline" id="fi_x">Fermer</button></div>`;
   document.body.appendChild(d);const done=()=>{d.close();d.remove()};
   d.querySelector("#fi_x").onclick=done;d.oncancel=done;
   d.querySelector("#fi_p").onclick=()=>saveDoc(fichePDF(F),"Fiche-"+(F.nom+"-"+F.prenom).replace(/[^A-Za-z0-9]+/g,"-")+".pdf",t=>{d.querySelector("#fi_m").textContent=t});
@@ -2701,8 +2708,9 @@ function ficheOpen(id,arch){
 }
 function archSection(){
   const s=q.trim().toLowerCase(),A=(db.archives||[]).filter(a=>(!fc||a.classe===fc)&&(!s||(a.nom+" "+a.prenom).toLowerCase().includes(s)||matriculeAffiche(a.matricule).includes(s)||String(a.matricule??"").includes(s)));
-  if(!showArch)return"";
-  return`<li class="hint">Archives : ${A.length} élève(s)${s?" correspondant à la recherche":""}</li>`+A.map(a=>`<li><div class="row" style="cursor:default"><span class="num">▣</span><span class="txt"><div class="t">${esc(a.nom.toUpperCase()+" "+a.prenom)} · Archivé</div><div class="s">${esc(a.decision)}${a.periode?" ("+esc(a.periode)+")":""} · Matricule ${esc(matriculeAffiche(a.matricule)||"—")} · ${esc(a.classe)} · ${esc(a.annee)}${a.date?" · "+esc(a.date.split("-").reverse().join("/")):""}${a.remarque?" · "+esc(a.remarque):""}</div><button type="button" class="btnline" style="margin-top:6px" onclick="reintegrerArchive(${db.archives.indexOf(a)})">Réintégrer</button> <button type="button" class="btnline" style="margin-top:6px" data-fiche="${db.archives.indexOf(a)}" data-arch="1">Fiche</button></span></div></li>`).join("");
+  if(!showArch&&!s)return"";
+  if(!A.length)return"";
+  return`<li class="hint">Élèves archivés : ${A.length}${s?" correspondant à la recherche":""}</li>`+A.map(a=>`<li><div class="row" style="cursor:default"><span class="num">▣</span><span class="txt"><div class="t">${esc(a.nom.toUpperCase()+" "+a.prenom)} · Archivé</div><div class="s">${esc(a.decision)}${a.periode?" ("+esc(a.periode)+")":""} · Matricule ${esc(matriculeAffiche(a.matricule)||"—")} · ${esc(a.classe)} · ${esc(a.annee)}${a.date?" · "+esc(a.date.split("-").reverse().join("/")):""}${a.remarque?" · "+esc(a.remarque):""}</div><button type="button" class="btnline" style="margin-top:6px" onclick="reintegrerArchive(${db.archives.indexOf(a)})">Réintégrer</button> <button type="button" class="btnline" style="margin-top:6px" data-fiche="${db.archives.indexOf(a)}" data-arch="1">Fiche</button></span></div></li>`).join("");
 }
 function abandonsHTML(C){
   const A=(db.archives||[]).filter(a=>a.decision==="Abandon"&&a.classe===C.classe);
@@ -3212,7 +3220,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-18-final7";
+var SN_BUILD="2026-12-18-final8";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){return fetch(location.pathname,{cache:"reload"}).catch(function(){})}).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
