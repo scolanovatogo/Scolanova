@@ -42,6 +42,23 @@
   if(!ens)setInterval(function(){try{sI.call(localStorage,"sn-live",String(Date.now()))}catch(e){}},2000);
 }catch(e){}})();
 </script>
+<script>
+/* Gros établissements : si la mémoire rapide du navigateur est pleine, les données sont gardées dans IndexedDB (beaucoup plus grand). Au démarrage, on les récupère avant de lancer l’application. */
+(function(){try{
+  if(/(^|[#?&])ens=/.test(location.hash+location.search))return;
+  if(localStorage.getItem("scolanova-proto-v2-idb")!=="1")return;
+  window.__idbMode=true;
+  if(/^SNIDB:/.test(window.name)){window.__SNPRE=window.name.slice(6);window.name="";return}
+  document.write('<div style="font:600 16px sans-serif;text-align:center;padding:40px">Chargement des données…</div>');
+  var rq=indexedDB.open(window.SNIDB||"scolanova-idb",1);
+  rq.onupgradeneeded=function(){rq.result.createObjectStore("kv")};
+  rq.onerror=function(){document.body.innerHTML='<div style="padding:30px;font:16px sans-serif">Impossible de lire les données de cet appareil. Fermez puis rouvrez le navigateur.</div>'};
+  rq.onsuccess=function(){var g=rq.result.transaction("kv").objectStore("kv").get("db");
+    g.onsuccess=function(){if(typeof g.result==="string"&&g.result){window.name="SNIDB:"+g.result;location.reload()}else{document.body.innerHTML='<div style="padding:30px;font:16px sans-serif">Les données de cet appareil sont introuvables. Contactez ScolaNova avant de continuer.</div>'}};
+    g.onerror=function(){document.body.innerHTML='<div style="padding:30px;font:16px sans-serif">Lecture impossible. Fermez puis rouvrez le navigateur.</div>'}};
+  window.stop();
+}catch(e){}})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ScolaNova – Logiciel de gestion d’établissement scolaire : notes, bulletins, emplois du temps</title>
 <meta name="description" content="ScolaNova (Scola Nova) : application de gestion d’établissement scolaire. Classes, élèves, professeurs, saisie des notes à distance, bulletins en PDF, statistiques et emplois du temps.">
@@ -394,8 +411,25 @@ function packDb(d){const M=[],P=[],mi=Object.create(null),pi=Object.create(null)
     R.push([n.e,mi[n.m],pi[n.p],n.i1,n.i2,n.dv,n.cp])}
   return Object.assign({},d,{notes:[],nk:{M,P,R,O}})}
 function unpackDb(d){if(!d||!d.nk)return d;const{M,P,R,O}=d.nk;d.notes=R.map(a=>({e:a[0],m:M[a[1]],p:P[a[2]],i1:a[3],i2:a[4],dv:a[5],cp:a[6]})).concat(O||[]);delete d.nk;return d}
-function lsPut(){try{localStorage.setItem(LS,JSON.stringify(packDb(db)));window.__lsFull=0}catch(e){if(Date.now()-(window.__lsFull||0)>60000){window.__lsFull=Date.now();try{alert("⚠ La mémoire de cet appareil est pleine : vos dernières saisies ne sont pas enregistrées. Faites une sauvegarde (export) maintenant et contactez ScolaNova.")}catch(_){}}}}
-function load(){try{const r=localStorage.getItem(LS);if(r)return unpackDb(JSON.parse(r))}catch(e){}return seed()}
+let idbBusy=false,idbNext=null;
+function idbPut(str,done){
+  if(idbBusy){idbNext=str;return}
+  idbBusy=true;
+  const fin=ok=>{idbBusy=false;if(idbNext!==null){const n=idbNext;idbNext=null;idbPut(n,done);return}if(done)done(ok)};
+  try{const rq=indexedDB.open(window.SNIDB||"scolanova-idb",1);
+    rq.onupgradeneeded=()=>rq.result.createObjectStore("kv");
+    rq.onerror=()=>fin(false);
+    rq.onsuccess=()=>{const db0=rq.result,tx=db0.transaction("kv","readwrite");tx.objectStore("kv").put(str,"db");
+      tx.oncomplete=()=>{db0.close();fin(true)};tx.onerror=tx.onabort=()=>{db0.close();fin(false)}}}catch(e){fin(false)}}
+function lsWarn(){if(Date.now()-(window.__lsFull||0)>60000){window.__lsFull=Date.now();try{alert("⚠ La mémoire de cet appareil est pleine : vos dernières saisies ne sont pas enregistrées. Faites une sauvegarde (export) maintenant et contactez ScolaNova.")}catch(_){}}}
+function lsPut(){
+  const str=JSON.stringify(packDb(db));
+  if(ENS||!window.__idbMode){try{localStorage.setItem(LS,str);window.__lsFull=0;return}catch(e){if(ENS||!window.indexedDB){lsWarn();return}}}
+  if(ENS||!window.indexedDB){lsWarn();return}
+  idbPut(str,ok=>{if(!ok){lsWarn();return}
+    if(!window.__idbMode||localStorage.getItem(LS+"-idb")!=="1"){try{localStorage.removeItem(LS);localStorage.setItem(LS+"-idb","1");window.__idbMode=true}catch(e){}}
+    window.__lsFull=0})}
+function load(){try{const r=window.__SNPRE||localStorage.getItem(LS);window.__SNPRE=null;if(r)return unpackDb(JSON.parse(r))}catch(e){}return seed()}
 function inscMig(){if(ENS||!db||db.inscMig)return;const f=x=>{if(!x.inscDate)x.inscDate="2026-09-16";if(!x.inscClasse)x.inscClasse=x.classe||"";if(!x.inscAnnee)x.inscAnnee="2026-2027"};(db.eleves||[]).forEach(f);(db.archives||[]).forEach(f);db.inscMig=1}
 function save(){if(window.__wipe)return;try{inscMig()}catch(e){}try{window.licFirstUse&&window.licFirstUse()}catch(e){}try{const ln=window.licName&&window.licName();if(ln&&db&&db.etab&&db.etab.nom!==ln)db.etab.nom=ln}catch(e){}lsPut();if(ENS&&!ensBusy)ensPush();else if(!ENS&&db&&db.sync&&db.sync.key&&DB_URL&&window.licOK&&window.licOK())autoRef();dsMark()}
 const OUTPUT_TABS=new Set(["bulletin","stats","examen","emploi","listes"]);
@@ -489,10 +523,12 @@ function render(){
   rows.sort(E.sort);
   if(tab!==lastTab){selMode=false;selIds.clear();lastTab=tab}
   $("#tools").insertAdjacentHTML("beforeend",selMode?`<div class="nav2" style="gap:6px;flex-wrap:wrap;width:100%"><button class="btnline" id="sall">Tout (${rows.length})</button><button class="btnline" id="sdel" style="${selIds.size?"":"opacity:.5"}">Supprimer (${selIds.size})</button><button class="btnline" id="scan">Annuler</button></div>`:`<button class="btnline" id="selb">Sélectionner</button>`);
+  {const lk=tab+"|"+q+"|"+fc;if(window._lk!==lk){window._lk=lk;window._lim=100}}const LIM=window._lim||100,tot=rows.length,rowsAll=rows;if(tot>LIM)rows=rows.slice(0,LIM);
   $("#list").innerHTML=(need?`<li class="hint">${need}</li>`:"")+(rows.length?rows.map((r,i)=>`<li><button class="row" data-id="${r.id}"><span class="num">${selMode?(selIds.has(r.id)?"☑":"☐"):i+1}</span><span class="txt"><div class="t">${E.title(r)}</div><div class="s">${E.sub(r)}</div></span></button>${tab==="eleves"&&!selMode?`<button type="button" class="btnline" data-fiche="${r.id}" style="margin:2px 0 8px 14px;padding:4px 14px">Fiche</button>`:""}</li>`).join(""):(need||(tab==="eleves"&&q.trim()&&(db.archives||[]).some(a=>(a.nom+" "+a.prenom).toLowerCase().includes(q.trim().toLowerCase()))))?"":`<li class="empty">Rien à afficher. Touchez « Ajouter » pour créer ${E.one}.</li>`);
+  if(tot>LIM){$("#list").insertAdjacentHTML("beforeend",`<li style="padding:10px 0"><div class="s" style="padding-bottom:6px">${LIM} affichés sur ${tot}. Utilisez la recherche ou le filtre de classe.</div><button type="button" class="btnline" id="more">Afficher 200 de plus</button></li>`);$("#more").onclick=()=>{window._lim=LIM+200;const y=scrollY;render();scrollTo(0,y)}}
   if(tab==="eleves")$("#list").insertAdjacentHTML("beforeend",archSection());
   $("#add").style.display=need||selMode?"none":"";
-  if($("#selb"))$("#selb").onclick=()=>{selMode=true;render()};if($("#scan"))$("#scan").onclick=()=>{selMode=false;selIds.clear();render()};if($("#sall"))$("#sall").onclick=()=>{const all=rows.every(r=>selIds.has(r.id));rows.forEach(r=>all?selIds.delete(r.id):selIds.add(r.id));render()};if($("#sdel"))$("#sdel").onclick=()=>delBatch(rows);
+  if($("#selb"))$("#selb").onclick=()=>{selMode=true;render()};if($("#scan"))$("#scan").onclick=()=>{selMode=false;selIds.clear();render()};if($("#sall"))$("#sall").onclick=()=>{const all=rowsAll.every(r=>selIds.has(r.id));rowsAll.forEach(r=>all?selIds.delete(r.id):selIds.add(r.id));render()};if($("#sdel"))$("#sdel").onclick=()=>delBatch(rowsAll);
   const qi=$("#q");if(qi){qi.oninput=e=>{q=e.target.value;const p=e.target.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(p,p)};$("#fc").onchange=e=>{fc=e.target.value;render()};$("#paste").onclick=openPaste;$("#abd").onclick=openAbandon;$("#arb").onclick=()=>{showArch=!showArch;render()}}
 }
 const gen=(E,v)=>E.f.map(f=>{const val=v[f.k];const c=f.t==="sel"?`<select name="${f.k}"><option value="">Choisir…</option>${f.o().map(o=>`<option ${o===val?"selected":""}>${esc(o)}</option>`).join("")}</select>`:`<input name="${f.k}" type="${f.t==="num"?"number":f.t}" ${f.step?`step="${f.step}"`:""} value="${esc(val??"")}">`;return `<label>${f.l}${f.req?" *":""}</label>${c}`}).join("");
@@ -635,7 +671,9 @@ const PERS=c=>cyc(c.niveau)===1?["1er trimestre","2e trimestre","3e trimestre"]:
 const nn=x=>x===""||x==null||isNaN(+x)?null:+x;
 const fm=x=>x==null?"—":(Math.round(x*100)/100).toFixed(2).replace(".",",");
 const fmScore=x=>{if(x==null||x===""||!Number.isFinite(Number(x)))return "—";const a=(Math.round(Number(x)*100)/100).toFixed(2).replace(".",",").split(",");return a[0].padStart(2,"0")+","+a[1]};
-const getN=(e,m,p)=>db.notes.find(n=>n.e===e&&n.m===m&&n.p===p);
+const getN=(()=>{let A=null,L=-1,Z=null,M=null;const k=(e,m,p)=>(typeof e)[0]+e+"\u0001"+m+"\u0001"+p;
+  return(e,m,p)=>{const a=db.notes;if(M===null||a!==A||a.length!==L||a[L-1]!==Z){A=a;L=a.length;Z=a[L-1];M=new Map();for(let i=0;i<L;i++){const x=a[i];if(x){const q=k(x.e,x.m,x.p);if(!M.has(q))M.set(q,x)}}}
+    const r=M.get(k(e,m,p));return r&&r.e===e&&r.m===m&&r.p===p?r:undefined}})();
 function coefTot(ms){return ms.reduce((a,m)=>a+(+String(m.coef).replace(",",".")||0),0)}   // total des coefficients prévus pour la classe (toutes les matières du niveau)
 function calc(n,coef){
   if(!n)return{};
@@ -844,10 +882,23 @@ function notesInput(e){
   {const m=$("#nmsg");if(m)m.textContent=ok?"":NOTE_MSG(t.value)}
   if(!ok)return;
   nst.d.vals[t.dataset.f]=v;if(ENS)ensQPaint($("#ncl"),ensQState());
+  clearTimeout(window._nAuto);window._nAuto=setTimeout(notesAutoSave,1200);
   const C=db.classes.find(c=>c.classe===nst.c);
   $("#r"+nst.d.id).textContent=resTxt(calc(nst.d.vals,+db.matieres.find(m=>m.niveau===C.niveau&&m.matiere===nst.m).coef));
 }
 function ask(msg,yes,no){const d=$("#dlg3");$("#ct").textContent=msg;$("#cy").onclick=()=>{d.close();yes()};$("#cn").onclick=()=>{d.close();no()};d.oncancel=()=>no();d.showModal()}
+/* Enregistrement automatique : une note saisie (nouvelle) est gardée puis envoyée sans attendre « Élève suivant ». Une note déjà enregistrée n’est modifiée qu’avec la confirmation habituelle. */
+function notesAutoSave(){
+  try{clearTimeout(window._nAuto);const d=nst.d,F=["i1","i2","dv","cp"];if(tab!=="notes"||!d)return;
+    const sv=x=>String(x??"");
+    if([...document.querySelectorAll("#list input[data-f]")].some(i=>!noteValide(i.value)))return;
+    const ch=F.filter(f=>sv(d.vals[f])!==sv(d.orig[f]));if(!ch.length)return;
+    if(ch.some(f=>sv(d.orig[f])!==""&&!(d.auto&&d.auto[f])))return;
+    let n=getN(d.id,d.m,d.p);if(!n){n={e:d.id,m:d.m,p:d.p,i1:"",i2:"",dv:"",cp:""};db.notes.push(n)}
+    ch.forEach(f=>n[f]=d.vals[f]);d.auto=d.auto||{};ch.forEach(f=>d.auto[f]=true);d.orig={...d.orig};ch.forEach(f=>d.orig[f]=d.vals[f]);
+    save();const m=$("#nmsg");if(m&&ENS)m.textContent="✓ Note enregistrée"+(navigator.onLine===false?" sur ce téléphone (envoi dès le retour de la connexion).":" et envoyée.")
+  }catch(e){}}
+["visibilitychange","pagehide"].forEach(ev=>window.addEventListener(ev,()=>{if(ev==="visibilitychange"&&document.visibilityState!=="hidden")return;try{notesAutoSave();if(ENS&&typeof syncPending==="function"&&syncPending()&&navigator.onLine!==false)ensPush(true)}catch(e){}}));
 function commitNotes(cb){
   const d=nst.d,F=["i1","i2","dv","cp"];
   if(tab!=="notes"||!d){cb();return}
@@ -856,7 +907,7 @@ function commitNotes(cb){
    if(bad){const m=$("#nmsg");if(m)m.textContent=NOTE_MSG(bad.value)+" Rien n’a été enregistré.";bad.style.borderColor="var(--accent)";bad.focus();return}}
   if(!F.some(f=>sv(d.vals[f])!==sv(d.orig[f]))){nst.d=null;cb();return}
   const doSave=()=>{let n=getN(d.id,d.m,d.p);if(!n){n={e:d.id,m:d.m,p:d.p,i1:"",i2:"",dv:"",cp:""};db.notes.push(n)}F.forEach(f=>n[f]=d.vals[f]);save();nst.d=null;cb()};
-  if(F.some(f=>sv(d.orig[f])!==""))ask("Voulez-vous vraiment modifier la note de cet élève ?",doSave,()=>{nst.d=null;render()});
+  if(F.some(f=>sv(d.orig[f])!==""&&!(d.auto&&d.auto[f])))ask("Voulez-vous vraiment modifier la note de cet élève ?",doSave,()=>{nst.d=null;render()});
   else doSave();
 }
 const bst={c:"",p:"",i:0};
@@ -2067,6 +2118,7 @@ async function seDeconnecter(){
     return}
   /* données enregistrées sur le serveur (ou rien à envoyer) : on efface tout de cet appareil */
   window.__wipe=true;
+  try{indexedDB.deleteDatabase(window.SNIDB||"scolanova-idb")}catch(e){}
   try{const ks=[];for(let i=0;i<localStorage.length;i++)ks.push(localStorage.key(i));
     ks.forEach(k=>{if(k&&/^scolanova/i.test(k)&&k!=="scolanova-notes-chiffrees"&&!/^scolanova-gen/i.test(k))localStorage.removeItem(k)});
     {const _sl=sessionStorage.getItem("sn-slot");sessionStorage.clear();if(_sl!==null)sessionStorage.setItem("sn-slot",_sl)}localStorage.setItem("scolanova-connexion-requise","1")}catch(e){}
@@ -2202,7 +2254,7 @@ if(ENS){["pointerdown","keydown","touchstart","scroll"].forEach(t=>document.addE
   setInterval(()=>{try{if(!Object.keys(enG().u).length)return;if(!enInit){enInit=1;ensLock();return}if(enCur&&Date.now()-enLast>3e5){ensLock();render()}}catch(e){}},3000);setTimeout(()=>{try{if(!enInit&&Object.keys(enG().u).length){enInit=1;ensLock()}}catch(e){}},600)}
 /* Lien enseignant : barre d'état du réseau et bouton « Terminer et quitter » (rouge / orange / vert) */
 if(ENS){window.addEventListener("offline",()=>netBar());
-  window.addEventListener("online",()=>{if(syncPending()){ensBack=true;netBar();ensPush()}else netBar("ok","✅ Connexion rétablie.")});
+  window.addEventListener("online",()=>{if(syncPending()){ensBack=true;window.__ensBoot=1;netBar();ensPush(true)}else if(!window.__ensBoot&&(db.notes||[]).length){ensBack=true;ensBootPush()}else netBar("ok","✅ Connexion rétablie.")});
   setInterval(()=>{if(syncPending()&&navigator.onLine!==false&&!ensBusy)ensPush()},15000);setTimeout(()=>netBar(),300)}
 const QCOL=["#c62828","#ef6c00","#2e7d32"];
 function ensQPaint(b,st){if(!b||!st)return;b.style.background=QCOL[st.s];b.style.color="#fff";b.style.borderColor=QCOL[st.s]}
@@ -2237,13 +2289,15 @@ function printCodes(){ensureCodes();save();const w=window.open("","_blank");if(!
 async function syncRef(){if(ensureCodes())save();const cds=await Promise.all(db.profs.map(q=>shaHex(q.id+"|"+q.code)));return syPut("ref",{etab:{nom:db.etab.nom},classes:db.classes.map(c=>({id:c.id,classe:c.classe,niveau:c.niveau,cycle:c.cycle})),matieres:db.matieres.map(x=>({id:x.id,matiere:x.matiere,niveau:x.niveau,coef:x.coef,vol:x.vol})),eleves:db.eleves.map(e=>({id:e.id,nom:e.nom,prenom:e.prenom,sexe:e.sexe,classe:e.classe})),profs:db.profs.map((q,i)=>({id:q.id,nom:q.nom,fam:q.fam,pre:q.pre,ens:q.ens||[],titulaire:q.titulaire||"",cd:cds[i]})),exams:refExams(),t:Date.now()})}
 function autoRef(){markDirty();clearTimeout(refT);refT=setTimeout(flushRef,1500)}
 const ensMsg=t=>{ensSt=t;const l=$("#lead");if(l)l.textContent=t};
-function ensPush(){if(ensExpired)return;markDirty();clearTimeout(ensT);ensT=setTimeout(async()=>{if(window.__xLoad){setTimeout(ensPush,600);return}const d0=dirty,mp={};db.notes.forEach(n=>{mp[[n.e,n.m,n.p].map(x=>encodeURIComponent(x).replace(/\./g,"%2E")).join("~")]={e:n.e,m:n.m,p:n.p,i1:n.i1,i2:n.i2,dv:n.dv,cp:n.cp}});Object.keys(db.xn||{}).forEach(kk=>{try{const a=JSON.parse(kk),oo=(db.xo||{})[kk];let v=db.xn[kk];if(oo!=null&&oo!==""&&v!=null&&v!==""&&String(v)!==String(oo))v=oo;if(!Array.isArray(a)||v===""||v==null)return;const q={e:"xb"+a[0]+"-"+a[1],m:String(a[2]),p:"EXB"};mp[noteKeyOf(q)]={e:q.e,m:q.m,p:q.p,i1:"",i2:"",dv:"",cp:String(v)}}catch(e){}});try{
+function ensPush(now){if(ensExpired)return;markDirty();clearTimeout(ensT);ensT=setTimeout(async()=>{if(window.__xLoad){setTimeout(ensPush,600);return}const d0=dirty,mp={};db.notes.forEach(n=>{mp[[n.e,n.m,n.p].map(x=>encodeURIComponent(x).replace(/\./g,"%2E")).join("~")]={e:n.e,m:n.m,p:n.p,i1:n.i1,i2:n.i2,dv:n.dv,cp:n.cp}});Object.keys(db.xn||{}).forEach(kk=>{try{const a=JSON.parse(kk),oo=(db.xo||{})[kk];let v=db.xn[kk];if(oo!=null&&oo!==""&&v!=null&&v!==""&&String(v)!==String(oo))v=oo;if(!Array.isArray(a)||v===""||v==null)return;const q={e:"xb"+a[0]+"-"+a[1],m:String(a[2]),p:"EXB"};mp[noteKeyOf(q)]={e:q.e,m:q.m,p:q.p,i1:"",i2:"",dv:"",cp:String(v)}}catch(e){}});try{
       if(!(await ensLinkIsCurrent())){ensExpired=true;clearTimeout(ensT);ensMsg("Lien expiré ou remplacé : la période de saisie est terminée, ou l’administration a généré un nouveau lien. Vos notes ne seront pas envoyées. Demandez le lien actuel.");return}
       await syPatch("notes",mp);ensFail=false;markClean(d0);ensMsg("Notes envoyées à l’administration.")
-    }catch(e){ensFail=true;netBar();ensMsg("Impossible de vérifier le lien ou d’envoyer les notes. Vérifiez la connexion ; aucune note n’a été envoyée.")}},500)}
+    }catch(e){ensFail=true;netBar();ensMsg("Impossible de vérifier le lien ou d’envoyer les notes. Vérifiez la connexion ; aucune note n’a été envoyée.")}},now===true?0:500)}
 async function ensLoad(){ensBusy=true;try{
   if(!(await ensLinkIsCurrent())){ensExpired=true;ensErr="Lien expiré ou remplacé : la période de saisie est terminée, ou l’administration a généré un nouveau lien. Demandez le lien actuel.";ensMsg(ensErr);ensBusy=false;render();return}
-  const d=await syGet("ref");if(d){db.classes=d.classes||[];db.matieres=d.matieres||[];db.eleves=d.eleves||[];db.profs=d.profs||[];db.etab=Object.assign(etabDef(),d.etab||{});try{const o=enG();if(Object.keys(o.u).length&&db.etab.nom){if(o.n!==db.etab.nom){o.n=db.etab.nom;enS(o)}const el=document.getElementById("el_n");if(el)el.textContent=db.etab.nom}}catch(e){}db.xref=Array.isArray(d.exams)?d.exams:[];ORDER.splice(0,ORDER.length,...(ENSX?["examen"]:["notes",...(db.xref.length?["examen"]:[])]))}save()}catch(e){{const mm=String((e&&e.message)||"");ensErr=/^(clair|ancien)$/.test(mm)?"Données non chiffrées refusées pour votre sécurité. Demandez un nouveau lien à l’administration.":/absente|invalide/.test(mm)?"Lien incomplet : demandez à l’administration de vous renvoyer le lien complet.":"Impossible de charger les listes ("+(mm||"connexion")+").";}ensMsg(ensErr)}ensBusy=false;render()}
+  const d=await syGet("ref");if(d){db.classes=d.classes||[];db.matieres=d.matieres||[];db.eleves=d.eleves||[];db.profs=d.profs||[];db.etab=Object.assign(etabDef(),d.etab||{});try{const o=enG();if(Object.keys(o.u).length&&db.etab.nom){if(o.n!==db.etab.nom){o.n=db.etab.nom;enS(o)}const el=document.getElementById("el_n");if(el)el.textContent=db.etab.nom}}catch(e){}db.xref=Array.isArray(d.exams)?d.exams:[];ORDER.splice(0,ORDER.length,...(ENSX?["examen"]:["notes",...(db.xref.length?["examen"]:[])]))}save()}catch(e){{const mm=String((e&&e.message)||"");ensErr=/^(clair|ancien)$/.test(mm)?"Données non chiffrées refusées pour votre sécurité. Demandez un nouveau lien à l’administration.":/absente|invalide/.test(mm)?"Lien incomplet : demandez à l’administration de vous renvoyer le lien complet.":"Impossible de charger les listes ("+(mm||"connexion")+").";}ensMsg(ensErr)}ensBusy=false;render();ensBootPush()}
+/* À l’ouverture du lien (ou au retour de la connexion) : toutes les notes déjà présentes sur ce téléphone sont envoyées une fois à l’administration, sans rien demander à l’enseignant. */
+function ensBootPush(){try{if(!ENS||window.__ensBoot||ensExpired||navigator.onLine===false)return;if(!(db.notes||[]).length&&!Object.keys(db.xn||{}).length)return;window.__ensBoot=1;ensPush(true)}catch(e){}}
 function renderSync(L){
   const S=db.sync=db.sync||{url:DB_URL,key:""};if(DB_URL)S.url=DB_URL;
   if(!ENS)renderDbSync(L);
@@ -3143,7 +3197,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-18-slots";
+var SN_BUILD="2026-12-18-reprise";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){return fetch(location.pathname,{cache:"reload"}).catch(function(){})}).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
