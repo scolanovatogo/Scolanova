@@ -1855,7 +1855,7 @@ function netBar(flash,ftxt){
   }else{
   if(flash==="ok"){txt=ftxt||"✅ Données synchronisées.";bg="#e6f4ea";clearTimeout(nbT);nbT=setTimeout(()=>netBar(),3500)}
   else if(off){txt="📴 Hors connexion : vous pouvez continuer à travailler tranquillement. Tout est enregistré sur cet appareil"+(pend?" et la synchronisation est en attente de la connexion.":".");bg="#fff4e0"}
-  else if(pend){txt="🔄 Synchronisation des modifications en attente…"+(dsErr?" ("+dsErr+")":"");bg="#e8f0fe"}}
+  else if(pend){txt="🔄 Synchronisation des modifications en attente…"+(dsErr?" ("+dsErr+")":(dsBusy&&dsInfo?" ("+dsInfo+", patientez : connexion lente)":""));bg="#e8f0fe"}}
   if(!txt){if(b)b.remove();return}
   if(!b){b=document.createElement("div");b.id="net_bar";b.setAttribute("role","status");document.body.insertBefore(b,document.body.firstChild)}
   b.style.cssText="position:sticky;top:0;z-index:20;padding:8px 14px;font:13px/1.35 system-ui,sans-serif;color:"+fg+";border-bottom:1px solid rgba(0,0,0,.12);background:"+bg+(ENS&&(off||ensFail)?";font-weight:600":"");b.textContent=txt}
@@ -1874,7 +1874,7 @@ function syncNow(){
 const DSK="scolanova-dbsync";
 const dsGet=()=>{try{return Object.assign({dev:"",base:0,dirty:false,last:0},JSON.parse(localStorage.getItem(DSK)||"{}"))}catch(e){return{dev:"",base:0,dirty:false,last:0}}};
 const dsSet=o=>{try{localStorage.setItem(DSK,JSON.stringify(o))}catch(e){}};
-let dsBusy=false,dsT=null,dsApplying=false,dsAsked=false,dsErr="",dsChg=0,dsKdAsked=false;
+let dsInfo="",dsBusy=false,dsT=null,dsApplying=false,dsAsked=false,dsErr="",dsChg=0,dsKdAsked=false;
 const dsOn=()=>!ENS&&db&&DB_URL&&window.licOK&&window.licOK()&&window.licKd&&!!window.licKd();
 const dsRoot=()=>DB_URL.replace(/\/+$/,"")+"/ecoles/"+window.licKd();
 const dsUrl=p=>dsRoot()+"/"+p+".json";
@@ -2030,7 +2030,7 @@ function mgVoirConflits(){
   document.body.appendChild(d);draw();if(document.getElementById("mg_dlg"))d.showModal()}
 /*FUSION-END*/
 async function dsPull(meta){
-  const r=await fetchT(dsUrl("dbv"),{},180000);if(!r.ok)throw new Error(r.status);
+  const r=await fetchT(dsUrl("dbv"),{},600000);if(!r.ok)throw new Error(r.status);
   const d=dsNorm(await dsUnpack(await r.json())),keep={sync:db.sync};
   dsApplying=true;try{db=d;db.sync=keep.sync;save()}finally{dsApplying=false}
   mgBaseSet(db);const S=dsGet();S.base=meta.t;S.dirty=false;S.last=Date.now();dsSet(S);
@@ -2038,7 +2038,7 @@ async function dsPull(meta){
 async function dsPush(meta){
   const c0=dsChg,t=Math.max(Date.now(),(meta?meta.t:0)+1),envoi=JSON.parse(JSON.stringify(db)),pk=await dsPack(),dev=dsGet().dev||(()=>{const S=dsGet();S.dev=Math.random().toString(36).slice(2,10);dsSet(S);return S.dev})();
   const body={dbv:{t,by:dev,...pk},dbm:{t,by:dev,n:{c:db.classes.length,e:db.eleves.length,p:db.profs.length,o:db.notes.length}}};
-  const r=await fetchT(dsRoot()+".json",{method:"PATCH",body:JSON.stringify(body)},180000);if(!r.ok)throw new Error(r.status);
+  const bs=JSON.stringify(body);dsInfo="envoi de "+Math.max(1,Math.round(bs.length/1024))+" Ko";try{netBar()}catch(e){}const r=await fetchT(dsRoot()+".json",{method:"PATCH",body:bs},Math.min(900000,60000+bs.length*0.5));if(!r.ok)throw new Error(r.status);
   mgBaseSet(envoi);const S=dsGet();S.base=t;if(c0===dsChg)S.dirty=false;S.last=Date.now();dsSet(S);
   if(!S.dirty)netBar("ok")}
 function dsBackup(){const backup=Object.assign({},db);delete backup.sync;const blob=new Blob([JSON.stringify(backup)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="scolanova-sauvegarde-avant-synchro-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),1500)}
@@ -2057,7 +2057,7 @@ async function dsSync(force){
     const base=S.base?mgBaseGet():null;
     if(empty&&!base){await dsPull(meta);return true}
     if(S.base&&!S.dirty){await dsPull(meta);if((db.conflits||[]).length)setTimeout(()=>{mgVoirConflits();mgAvis()},300);return true}
-    const r=await fetchT(dsUrl("dbv"),{},180000);if(!r.ok)throw new Error(r.status);const remote=dsNorm(await dsUnpack(await r.json()));
+    const r=await fetchT(dsUrl("dbv"),{},600000);if(!r.ok)throw new Error(r.status);const remote=dsNorm(await dsUnpack(await r.json()));
     const c0=dsChg,M=mgMerge(base,db,remote),keep=db.sync;
     if(c0!==dsChg)return false;
     const change=!mgEq(Object.assign({},M.db,{seq:0}),Object.assign({},remote,{seq:0,sync:undefined}));
@@ -2083,7 +2083,7 @@ function dsRun(dir){
       else if(dir==="push"){await dsPush(await dsMeta());ok=true}
       else{for(let i=0;;i++){try{ok=await dsSync(dir==="force");break}catch(e){if(i>=2||e.message!=="course")throw e}}}
     }catch(e){const c=String(e&&e.message||"");if(c==="reduit"){try{const m=await dsMeta();await dsPull(m);ok=true;setTimeout(()=>{try{window.licNotice&&window.licNotice("Protection : ce téléphone contenait beaucoup moins d’élèves que le serveur ; ses données n’ont PAS été envoyées et celles du serveur ont été rechargées. Si vous avez supprimé ces élèves volontairement, utilisez « Remplacer les données du serveur par celles de ce téléphone » dans la synchronisation entre appareils.")}catch(e){}},500)}catch(e2){}}dsErr=/^(401|403)$/.test(c)?"le serveur a refusé l’accès (règles de la base à vérifier)":c==="vide"?"aucune donnée sur le serveur":"échec de la synchronisation ("+(c||"connexion")+"), nouvel essai automatique"}
-    dsBusy=false;dsRunning=null;netBar();return ok})()}
+    dsBusy=false;dsInfo="";dsRunning=null;netBar();return ok})()}
 function dsKick(){dsRun().then(ok=>{if(ok)syncNow()})}
 window.dsKick=dsKick;
 /* Boîte de dialogue simple : confirmation (Oui / Non) ou information (OK) */
@@ -3212,7 +3212,7 @@ startPull();startSyncRetry();
 /* Application installable : tous navigateurs. Chrome/Edge/Brave/Opera/Samsung : fenêtre d’installation native ; les autres : marche à suivre adaptée au navigateur */
 (function(){
   if("serviceWorker"in navigator)window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
-var SN_BUILD="2026-12-18-final6";
+var SN_BUILD="2026-12-18-final7";
 window.addEventListener("load",function(){setTimeout(function(){if(navigator.onLine===false)return;try{fetch(location.pathname+"?_v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){var m=t.match(/SN_BUILD="(\d{4}-[0-9a-z-]+)"/);if(!m||m[1]===SN_BUILD)return;if(sessionStorage.getItem("sn-upd")===m[1])return;sessionStorage.setItem("sn-upd",m[1]);var p=[];if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(r){return Promise.all(r.map(function(x){return x.unregister()}))}));Promise.all(p).then(function(){return fetch(location.pathname,{cache:"reload"}).catch(function(){})}).then(function(){location.reload()})}).catch(function(){})}catch(e){}},4000)});
   var KEY="scolanova-pwa-plus-tard",ua=navigator.userAgent||"",standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true,bar=null;
   var iOS=/iphone|ipad|ipod/i.test(ua)||(/macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
