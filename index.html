@@ -432,7 +432,7 @@ function lsPut(){
 function load(){try{const r=window.__SNPRE||localStorage.getItem(LS);window.__SNPRE=null;if(r)return unpackDb(JSON.parse(r))}catch(e){}return seed()}
 function inscMig(){if(ENS||!db||db.inscMig)return;const f=x=>{if(!x.inscDate)x.inscDate="2026-09-16";if(!x.inscClasse)x.inscClasse=x.classe||"";if(!x.inscAnnee)x.inscAnnee="2026-2027"};(db.eleves||[]).forEach(f);(db.archives||[]).forEach(f);db.inscMig=1}
 function save(){if(window.__wipe)return;try{inscMig()}catch(e){}try{window.licFirstUse&&window.licFirstUse()}catch(e){}try{const ln=window.licName&&window.licName();if(ln&&db&&db.etab&&db.etab.nom!==ln)db.etab.nom=ln}catch(e){}lsPut();if(ENS&&!ensBusy)ensPush();else if(!ENS&&db&&db.sync&&db.sync.key&&DB_URL&&window.licOK&&window.licOK())autoRef();dsMark()}
-const OUTPUT_TABS=new Set(["bulletin","stats","examen","emploi","listes"]);
+const OUTPUT_TABS=new Set(["bulletin","stats","examen","emploi","listes","cartes"]);
 function requireLicensedOutput(feature){
   if(typeof ENS!=="undefined"&&ENS)return true;
   if(window.licOK&&window.licOK()){
@@ -461,7 +461,7 @@ const ENT={
  profs:{h:"Professeurs",one:"un professeur",lead:"Pour chaque professeur : le niveau, la matière, puis les classes où il intervient.",need:()=>db.matieres.length?"":"Créez d’abord les matières.",
   title:r=>esc(r.nom),sub:r=>esc(grp(r.ens)||"Aucun enseignement")+(r.titulaire?" · titulaire "+esc(r.titulaire):"")+(r.code?" · code "+esc(r.code):""),sort:(a,b)=>a.nom.localeCompare(b.nom)},
  eleves:{h:"Élèves",one:"un élève",lead:"Saisie un par un, ou en collant une liste.",need:()=>db.classes.length?"":"Créez d’abord au moins une classe.",
-  f:[{k:"nom",l:"Nom",t:"text",req:1},{k:"prenom",l:"Prénoms",t:"text",req:1},{k:"sexe",l:"Sexe",t:"sel",o:()=>["Masculin","Féminin"],req:1},{k:"statut",l:"Statut",t:"sel",o:()=>["Nouveau","Redoublant"],req:1},{k:"classe",l:"Classe",t:"sel",o:cls,req:1},{k:"naissance",l:"Date de naissance",t:"date"},{k:"inscDate",l:"Date d’inscription",t:"date"},{k:"inscClasse",l:"Classe d’inscription",t:"text"}],
+  f:[{k:"nom",l:"Nom",t:"text",req:1},{k:"prenom",l:"Prénoms",t:"text",req:1},{k:"sexe",l:"Sexe",t:"sel",o:()=>["Masculin","Féminin"],req:1},{k:"statut",l:"Statut",t:"sel",o:()=>["Nouveau","Redoublant"],req:1},{k:"classe",l:"Classe",t:"sel",o:cls,req:1},{k:"naissance",l:"Date de naissance",t:"date"},{k:"lieuNaissance",l:"Lieu de naissance",t:"text"},{k:"tel",l:"Téléphone (élève ou parent)",t:"text"},{k:"inscDate",l:"Date d’inscription",t:"date"},{k:"inscClasse",l:"Classe d’inscription",t:"text"}],
   title:r=>esc(r.nom.toUpperCase())+" "+esc(r.prenom),sub:r=>esc(["Matricule "+(matriculeAffiche(r.matricule)||"—"),r.classe,r.sexe,r.statut].join(", ")),sort:(a,b)=>a.nom.localeCompare(b.nom)||a.prenom.localeCompare(b.prenom)}
 };
 ENT.menu={h:"Menu",lead:"Choisissez une rubrique.",need:()=>""};
@@ -516,7 +516,7 @@ function render(){
   {const bk=$("#back");if(bk)bk.hidden=ENS||tab==="menu"}
   const E=ENT[tab],need=E.need();$("#list").className="list";$("#h").textContent=E.h+(ENS&&db.etab&&db.etab.nom?" · "+db.etab.nom:"");$("#lead").textContent=E.lead;
   $("#nav").innerHTML=ENS?ORDER.map((k,i)=>`<button role="tab" data-t="${k}" aria-selected="${k===tab}"><b>${i+1}</b>${ENT[k].h}${db[k]?" ("+db[k].length+")":""}</button>`).join(""):(tab==="menu"?"":'<button role="tab" data-t="menu" aria-selected="false"><b>☰</b>Menu</button>');$("#nav").style.display=(!ENS&&tab==="menu")?"none":"";
-  if(tab==="menu"||tab==="listes"||tab==="accueil"||tab==="notes"||tab==="bulletin"||tab==="stats"||tab==="examen"||tab==="emploi"||tab==="suivi"){$("#add").style.display="none";return tab==="suivi"?renderSuivi():tab==="menu"?renderMenu():tab==="listes"?renderListes():tab==="emploi"?renderEmploi():tab==="examen"?(ENS?renderExamENS():renderExamen()):tab==="accueil"?renderAccueil():tab==="notes"?renderNotes():tab==="stats"?renderStats():renderBulletin()}
+  if(tab==="menu"||tab==="listes"||tab==="accueil"||tab==="notes"||tab==="bulletin"||tab==="stats"||tab==="examen"||tab==="emploi"||tab==="suivi"||tab==="cartes"){$("#add").style.display="none";return tab==="cartes"?renderCartes():tab==="suivi"?renderSuivi():tab==="menu"?renderMenu():tab==="listes"?renderListes():tab==="emploi"?renderEmploi():tab==="examen"?(ENS?renderExamENS():renderExamen()):tab==="accueil"?renderAccueil():tab==="notes"?renderNotes():tab==="stats"?renderStats():renderBulletin()}
   $("#tools").innerHTML=tab==="eleves"?`<input id="q" type="search" placeholder="Nom, prénom ou matricule" value="${esc(q)}"><select id="fc" aria-label="Classe"><option value="">Toutes</option>${cls().map(c=>`<option ${c===fc?"selected":""}>${esc(c)}</option>`).join("")}</select><button class="btnline" id="paste">Coller une liste</button><button class="btnline" id="abd">Déclarer un abandon</button><button class="btnline" id="arb">${showArch?"Masquer les archives":"Archives ("+(db.archives||[]).length+")"}</button>`:"";
   let rows=[...db[tab]];
   if(tab==="eleves"){const s=q.trim().toLowerCase();rows=rows.filter(r=>(!fc||r.classe===fc)&&(!s||(r.nom+" "+r.prenom).toLowerCase().includes(s)||matriculeAffiche(r.matricule).includes(s)||String(r.matricule??"").includes(s)))}
@@ -2756,13 +2756,13 @@ function openWipe_o(){const d=document.createElement("dialog");d.style.cssText="
   d.showModal()}
 function renderMenu(){
   const L=$("#list");L.classList.add("plain");$("#tools").innerHTML="";
-  const it=[["accueil","🏫","Établissement","Nom, logo, directeur, accès"],["classes","🏷️","Classes",db.classes.length+" classe(s)"],["matieres","📚","Matières",db.matieres.length+" matière(s)"],["profs","👨‍🏫","Professeurs",db.profs.length+" professeur(s)"],["eleves","🎓","Élèves",db.eleves.length+" élève(s)"],["notes","✍️","Saisie des notes","Par classe et matière"],["bulletin","📄","Bulletins","Affichage et PDF"],["stats","📊","Statistiques","Résultats par classe"],["examen","📝","Examens blancs","Notes et classement"],["emploi","🗓️","Emplois du temps","Génération et PDF"],["listes","📋","Listes de classe","Fiches de relevé de notes"]];
+  const it=[["accueil","🏫","Établissement","Nom, logo, directeur, accès"],["classes","🏷️","Classes",db.classes.length+" classe(s)"],["matieres","📚","Matières",db.matieres.length+" matière(s)"],["profs","👨‍🏫","Professeurs",db.profs.length+" professeur(s)"],["eleves","🎓","Élèves",db.eleves.length+" élève(s)"],["notes","✍️","Saisie des notes","Par classe et matière"],["bulletin","📄","Bulletins","Affichage et PDF"],["stats","📊","Statistiques","Résultats par classe"],["examen","📝","Examens blancs","Notes et classement"],["emploi","🗓️","Emplois du temps","Génération et PDF"],["listes","📋","Listes de classe","Fiches de relevé de notes"],["cartes","🪪","Cartes scolaires","Classes d’examen : photo et PDF"]];
   if(!ENS)it.splice(6,0,["suivi","📈","Suivi de la saisie","Administrateur"]);
   L.innerHTML='<li class="mg">'+it.map(i=>`<button type="button" class="mbtn" data-t="${i[0]}"><span class="mi">${i[1]}</span><b>${i[2]}</b><span class="s">${i[3]}</span></button>`).join("")+"</li>"+((window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone?"":'<li style="list-style:none;padding:18px 12px 0"><button type="button" class="btnline" id="pwa_btn" style="width:100%">📲 Installer l’application</button></li>')+'<li style="list-style:none;padding:18px 12px 4px"><button type="button" class="btnline" id="wipe" style="width:100%;border-color:#b3261e;color:#b3261e">🗑️ Effacer des données…</button></li>'+(!ENS&&window.licConnecte&&window.licConnecte()?'<li style="list-style:none;padding:4px 12px 12px"><button type="button" class="btnline" id="logout" style="width:100%">🚪 Se déconnecter</button></li>':"");
   if(!ENS&&window.licTrial&&window.licTrial()){L.insertAdjacentHTML("afterbegin",'<li style="list-style:none;padding:0 12px 12px"><div style="border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--surface)"><b>Compte gratuit</b><div class="s" style="margin:4px 0 10px">La saisie des notes à distance par les enseignants reste disponible. Seules quelques fonctions sont limitées (statistiques, emplois du temps, PDF, impression). Pour les débloquer, contactez le développeur ScolaNova afin d’obtenir votre code de confirmation, puis touchez « Activer mon compte » : vos données sont conservées.</div><button type="button" class="btnline" id="lic_up" style="width:100%;font-weight:700">🔓 Activer mon compte</button></div></li>');$("#lic_up").onclick=()=>{if(window.licShow)window.licShow("Saisissez l’identifiant et le mot de passe reçus avec votre code de confirmation. Toutes vos données actuelles sont conservées.")}}
   $("#wipe").onclick=openWipe;if($("#logout"))$("#logout").onclick=seDeconnecter;
   if($("#pwa_btn"))$("#pwa_btn").onclick=()=>{if(window.pwaInstall)window.pwaInstall()};
-  L.querySelectorAll(".mbtn").forEach(b=>b.onclick=()=>{const dest=b.dataset.t;if(OUTPUT_TABS.has(dest)&&!requireLicensedOutput(({bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF"})[dest]))return;const aller=()=>{tab=dest;q="";fc="";render();scrollTo(0,0)};if(dest==="suivi"&&window.adminCodeAsk)window.adminCodeAsk(aller,true,"Saisissez votre mot de passe personnel pour voir le suivi de la saisie.");else aller()});
+  L.querySelectorAll(".mbtn").forEach(b=>b.onclick=()=>{const dest=b.dataset.t;if(OUTPUT_TABS.has(dest)&&!requireLicensedOutput(({bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF",cartes:"les cartes scolaires"})[dest]))return;const aller=()=>{tab=dest;q="";fc="";render();scrollTo(0,0)};if(dest==="suivi"&&window.adminCodeAsk)window.adminCodeAsk(aller,true,"Saisissez votre mot de passe personnel pour voir le suivi de la saisie.");else aller()});
 }
 const lst={c:"",m:""};
 function listeRows(C){return db.eleves.filter(e=>e.classe===C.classe).sort(ENT.eleves.sort)}
@@ -2803,6 +2803,134 @@ function listePDF(C,kind,mat,nm){
   });
   return doc;
 }
+/* ====== CARTES SCOLAIRES (classes d’examen : 3e, Première, Terminale) ====== */
+const CRT={c:"",t:null,k:0,d:0,r:0};
+const crtExam=n=>n==="3e"||/^(Première|Terminale)/.test(n||"");
+const crtClasses=()=>db.classes.filter(c=>crtExam(c.niveau)).sort((a,b)=>NIV.indexOf(a.niveau)-NIV.indexOf(b.niveau)||a.classe.localeCompare(b.classe));
+const crtElv=id=>db.eleves.find(x=>String(x.id)===String(id));
+/* Photos : gardées sur l’appareil, dans une base à part (elles n’alourdissent ni la synchronisation ni les sauvegardes) */
+const PHC=new Map();let PHD=null;
+function phOpen(){if(PHD)return PHD;PHD=new Promise(ok=>{try{const r=indexedDB.open((window.SNIDB||"scolanova-idb")+"-photos",1);r.onupgradeneeded=()=>r.result.createObjectStore("p");r.onsuccess=()=>ok(r.result);r.onerror=()=>ok(null);r.onblocked=()=>ok(null)}catch(x){ok(null)}});return PHD}
+function phReq(mode,fn){return phOpen().then(d=>d?new Promise(ok=>{try{const t=d.transaction("p",mode),r=fn(t.objectStore("p"));t.oncomplete=()=>ok(r&&r.result!==undefined?r.result:null);t.onerror=t.onabort=()=>ok(null)}catch(x){ok(null)}}):null)}
+async function phGet(id){id=String(id);if(PHC.has(id))return PHC.get(id);const v=await phReq("readonly",s=>s.get(id));PHC.set(id,v||null);return v||null}
+async function phPut(id,v){id=String(id);PHC.set(id,v);await phReq("readwrite",s=>s.put(v,id))}
+async function phDel(id){id=String(id);PHC.set(id,null);await phReq("readwrite",s=>s.delete(id))}
+const crtImg=src=>new Promise(ok=>{if(!src)return ok(null);const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src=src});
+/* Photo prise ou choisie : recadrée en portrait 3/4 (visage un peu vers le haut) et réduite */
+function crtPhotoFrom(file){return new Promise((ok,ko)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{try{const W=300,H=400,r=W/H;let sw=im.naturalWidth,sh=im.naturalHeight,sx=0,sy=0;if(sw/sh>r){const nw=sh*r;sx=(sw-nw)/2;sw=nw}else{const nh=sw/r;sy=(sh-nh)*.25;sh=nh}const c=document.createElement("canvas");c.width=W;c.height=H;const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,W,H);g.drawImage(im,sx,sy,sw,sh,0,0,W,H);URL.revokeObjectURL(u);ok(c.toDataURL("image/jpeg",.88))}catch(x){ko(x)}};im.onerror=()=>{URL.revokeObjectURL(u);ko(new Error("img"))};im.src=u})}
+/* ---------- dessin de la carte (format carte bancaire 85,6 × 54 mm, 300 dpi) ---------- */
+function crtStar(g,cx,cy,R,r){g.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?r:R;g.lineTo(cx+rr*Math.cos(a),cy+rr*Math.sin(a))}g.closePath();g.fill()}
+function crtRR(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
+const CRT_F="Arial,Helvetica,sans-serif";
+function crtFit(g,t,w,size,wt,it){let s=size;const f=()=>{g.font=(it?"italic ":"")+wt+" "+s+"px "+CRT_F};f();while(g.measureText(t).width>w&&s>11){s--;f()}return s}
+function crtWrap(g,t,w){const L=[];let c="";String(t).split(" ").forEach(x=>{const n=c?c+" "+x:x;if(g.measureText(n).width>w&&c){L.push(c);c=x}else c=n});if(c)L.push(c);return L}
+function crtFlag(g,x,y,w,h){const V="#006a4e",J="#ffce00",R="#d21034";g.save();crtRR(g,x,y,w,h,6);g.clip();for(let i=0;i<5;i++){g.fillStyle=i%2?J:V;g.fillRect(x,y+i*h/5,w,h/5+1)}const s=h*.6;g.fillStyle=R;g.fillRect(x,y,s,s);g.fillStyle="#fff";crtStar(g,x+s/2,y+s/2+1,s*.34,s*.14);g.restore();g.strokeStyle="rgba(0,0,0,.28)";g.lineWidth=1.5;crtRR(g,x,y,w,h,6);g.stroke()}
+function crtBuild(g,x,y,w,h){g.save();g.globalAlpha=.075;g.fillStyle="#1d5fa8";const mw=w*.44,mx=x+(w-mw)/2;g.fillRect(x,y+h*.5,w,h*.5);g.fillRect(mx,y+h*.22,mw,h*.78);g.beginPath();g.moveTo(mx-10,y+h*.22);g.lineTo(mx+mw/2,y+h*.02);g.lineTo(mx+mw+10,y+h*.22);g.closePath();g.fill();g.fillRect(mx+mw/2-2,y-h*.1,4,h*.14);g.fillRect(mx+mw/2+2,y-h*.1,22,12);
+  g.globalAlpha=.85;g.fillStyle="#fff";for(let i=0;i<4;i++){g.fillRect(x+12+i*(w*.1),y+h*.62,w*.06,h*.12);g.fillRect(x+w-12-w*.06-i*(w*.1),y+h*.62,w*.06,h*.12)}for(let i=0;i<3;i++)g.fillRect(mx+14+i*(mw-28)/3+4,y+h*.34,(mw-28)/3-14,h*.12);g.fillRect(mx+mw/2-15,y+h*.74,30,h*.26);g.restore()}
+function crtWave(g,W,H,y,amp,col,ph){g.fillStyle=col;g.beginPath();g.moveTo(0,H);for(let x=0;x<=W;x+=8)g.lineTo(x,y+amp*Math.sin(x/W*Math.PI*3+ph));g.lineTo(W,H);g.closePath();g.fill()}
+async function crtCard(e){
+  const W=1011,H=638,c=document.createElement("canvas");c.width=W;c.height=H;const g=c.getContext("2d");
+  const E=db.etab||{},an=anneeSco().replace("-"," – "),logo=await crtImg(E.logo),ph=await crtImg(await phGet(e.id));
+  /* fond */
+  const bg=g.createLinearGradient(0,0,W,H);bg.addColorStop(0,"#ffffff");bg.addColorStop(.55,"#edf5fb");bg.addColorStop(1,"#e2f1e5");g.fillStyle=bg;g.fillRect(0,0,W,H);
+  crtBuild(g,630,300,350,270);
+  g.textBaseline="alphabetic";
+  /* en-tête : drapeau, ministère, direction, pays et devise */
+  crtFlag(g,28,22,100,64);
+  const hl=[].concat(String(E.ministere||"").split("\n"),String(E.direction||"").split("\n"),String(E.inspection||"").split("\n")).map(s=>s.trim()).filter(Boolean).slice(0,5);
+  g.fillStyle="#14365f";g.textAlign="center";hl.forEach((t,i)=>{crtFit(g,t.toUpperCase(),540,15,"bold");g.fillText(t.toUpperCase(),414,34+i*19)});
+  g.textAlign="right";g.fillStyle="#14365f";crtFit(g,String(E.pays||"République togolaise").toUpperCase(),270,17,"bold");g.fillText(String(E.pays||"République togolaise").toUpperCase(),W-28,42);
+  if(E.devise){crtFit(g,E.devise,270,15,"normal",1);g.fillText(E.devise,W-28,64)}
+  /* bandeau du nom de l’établissement */
+  const by=118,bh=60,gr=g.createLinearGradient(0,0,W,0);gr.addColorStop(0,"#0f4c8a");gr.addColorStop(1,"#2174bd");g.fillStyle=gr;crtRR(g,28,by,W-56,bh,16);g.fill();
+  if(logo){g.fillStyle="#fff";g.beginPath();g.arc(74,by+bh/2,40,0,Math.PI*2);g.fill();g.strokeStyle="#ffce00";g.lineWidth=3;g.stroke();const k=Math.min(60/logo.width,60/logo.height),lw=logo.width*k,lh=logo.height*k;g.drawImage(logo,74-lw/2,by+bh/2-lh/2,lw,lh)}
+  const nm=String(E.nom||"NOM DE L’ÉTABLISSEMENT").toUpperCase(),nx=logo?(130+W-40)/2:W/2,nw=logo?W-40-130-10:W-120;
+  g.fillStyle="#fff";g.textAlign="center";crtFit(g,nm,nw,38,"bold");g.fillText(nm,nx,by+bh/2+13);
+  /* titre */
+  g.fillStyle="#0b6b3a";g.textAlign="center";const tt="CARTE D’IDENTITÉ SCOLAIRE  "+an;crtFit(g,tt,W-80,30,"bold");g.fillText(tt,W/2,226);
+  g.fillStyle="#f2b705";g.fillRect(W/2-90,239,180,4);
+  /* attestation */
+  const dir=String(E.directeur||"").trim();
+  g.fillStyle="#1a1a1a";g.textAlign="left";g.font="19px "+CRT_F;
+  crtWrap(g,"Je soussigné "+(dir||"……………………………")+", Chef d’établissement, atteste que l’élève dont les informations figurent ci-dessous est régulièrement inscrit dans mon établissement.",W-80).slice(0,3).forEach((t,i)=>g.fillText(t,40,266+i*25));
+  /* photo */
+  const px=40,py=322,pw=190,phh=253;
+  g.save();crtRR(g,px,py,pw,phh,12);g.clip();
+  if(ph)g.drawImage(ph,px,py,pw,phh);
+  else{g.fillStyle="#dbe5ef";g.fillRect(px,py,pw,phh);g.fillStyle="#9fb3c8";g.beginPath();g.arc(px+pw/2,py+95,42,0,Math.PI*2);g.fill();g.beginPath();g.ellipse(px+pw/2,py+215,78,70,0,Math.PI,0);g.fill();g.fillStyle="#6c849e";g.font="bold 16px "+CRT_F;g.textAlign="center";g.fillText("PHOTO",px+pw/2,py+phh-12)}
+  g.restore();g.strokeStyle="#1d5fa8";g.lineWidth=5;crtRR(g,px,py,pw,phh,12);g.stroke();
+  /* champs */
+  const fld=(lab,val,x,y,w,sz)=>{g.textAlign="left";g.fillStyle="#2c5282";g.font="bold 14px "+CRT_F;g.fillText(lab,x,y);g.fillStyle="#111";const v=String(val||"");crtFit(g,v,w,sz||27,"bold");g.fillText(v,x,y+32);g.fillStyle="rgba(20,54,95,.28)";g.fillRect(x,y+40,w,1.5)};
+  const sx=e.sexe==="Féminin"?"F":e.sexe==="Masculin"?"M":"",cl=String(e.classe||"").replace(/^3e(?=[A-Z0-9]|$)/,"3ème"),mat=matriculeAffiche(e.matricule);
+  fld("NOM",String(e.nom||"").toUpperCase(),262,342,720);
+  fld("PRÉNOM",e.prenom,262,398,720);
+  fld("SEXE",sx,262,454,100);fld("NÉ(E) LE",fdate(e.naissance),392,454,210);fld("LIEU DE NAISSANCE",String(e.lieuNaissance||"").toUpperCase(),632,454,350);
+  fld("MATRICULE",mat,262,510,110);fld("CLASSE",cl,392,510,210);fld("TÉLÉPHONE",e.tel,632,510,350);
+  /* signature */
+  g.textAlign="center";g.fillStyle="#14365f";g.font="bold 16px "+CRT_F;g.fillText("Le Chef d’établissement",W-170,583);
+  if(dir){g.font="italic 16px "+CRT_F;crtFit(g,dir,250,16,"bold",1);g.fillText(dir,W-170,602)}
+  /* vagues vertes et dorées */
+  crtWave(g,W,H,H-30,6,"#f2b705",0);crtWave(g,W,H,H-20,6,"#2e9e5b",1.3);crtWave(g,W,H,H-9,5,"#0b6b3a",2.4);
+  g.strokeStyle="rgba(15,76,138,.55)";g.lineWidth=4;crtRR(g,3,3,W-6,H-6,18);g.stroke();
+  return c}
+/* ---------- PDF ---------- */
+function crtPdfOK(m){if(!window.snPdfOK()){if(m)m.textContent="L’export PDF des cartes est désactivé avec le compte gratuit. Contactez le développeur ScolaNova pour obtenir votre code de confirmation.";window.snPdfDenied();return false}if(!(window.jspdf&&window.jspdf.jsPDF)){if(m)m.textContent="Le module PDF n’a pas pu se charger.";return false}return true}
+async function crtPDF(list,single,m){
+  const J=window.jspdf.jsPDF,cw=85.6,ch=54,doc=single?new J({orientation:"l",unit:"mm",format:[cw,ch]}):new J({orientation:"p",unit:"mm",format:"a4"});
+  for(let i=0;i<list.length;i++){
+    const u=(await crtCard(list[i])).toDataURL("image/jpeg",.9);
+    if(single)doc.addImage(u,"JPEG",0,0,cw,ch);
+    else{const k=i%10;if(i&&k===0)doc.addPage();const x=17.4+(k%2)*(cw+4),y=5.5+Math.floor(k/2)*(ch+4);doc.addImage(u,"JPEG",x,y,cw,ch);doc.setDrawColor(160);doc.setLineWidth(.15);doc.rect(x,y,cw,ch)}
+    if(m)m.textContent="Carte "+(i+1)+" sur "+list.length+"…";await new Promise(r=>setTimeout(r,0))}
+  return doc}
+async function crtClassPdf(C){const m=$("#cmsg");if(!crtPdfOK(m))return;const els=listeRows(C);if(!els.length){if(m)m.textContent="Aucun élève dans cette classe.";return}
+  const sans=(await Promise.all(els.map(e=>phGet(e.id)))).filter(x=>!x).length;
+  try{const d=await crtPDF(els,false,m);d.save(("Cartes-"+C.classe+".pdf").replace(/\s+/g,"-"));if(m)m.textContent="PDF créé : "+els.length+" carte(s), 10 par page A4 (à découper)."+(sans?" "+sans+" sans photo.":"")}catch(x){if(m)m.textContent="Impossible de créer le PDF."}}
+async function crtOnePdf(e,m){if(!crtPdfOK(m))return;try{const d=await crtPDF([e],true,m);d.save(("Carte-"+e.nom+"-"+e.prenom+".pdf").replace(/\s+/g,"-"));if(m)m.textContent="PDF créé."}catch(x){if(m)m.textContent="Impossible de créer le PDF."}}
+/* ---------- fenêtre d’une carte ---------- */
+function crtEnsure(){
+  if($("#dlgc"))return;
+  document.body.insertAdjacentHTML("beforeend",`<dialog id="dlgc"><div class="f"><h2 id="cn_t"></h2><img id="cn_img" alt="Aperçu de la carte" style="width:100%;border-radius:10px;border:1px solid var(--line)"><div class="btns" style="flex-wrap:wrap;gap:8px;margin:10px 0"><button type="button" class="btnline" id="cn_pc">📷 Prendre la photo</button><button type="button" class="btnline" id="cn_pg">🖼️ Galerie</button><button type="button" class="btnline" id="cn_px">Retirer la photo</button></div><label>Date de naissance</label><input type="date" id="cn_nai"><label>Lieu de naissance</label><input id="cn_lieu" autocomplete="off"><label>Téléphone (élève ou parent)</label><input id="cn_tel" type="tel" inputmode="tel" autocomplete="off"><div class="s" id="cn_msg" role="status" style="margin-top:8px"></div><div class="btns"><button type="button" id="cn_x">Fermer</button><button type="button" class="ok" id="cn_pdf">PDF de la carte</button></div></div><input type="file" id="cn_cam" accept="image/*" capture="environment" hidden><input type="file" id="cn_gal" accept="image/*" hidden></dialog>`);
+  $("#cn_pc").onclick=()=>$("#cn_cam").click();$("#cn_pg").onclick=()=>$("#cn_gal").click();
+  $("#cn_px").onclick=async()=>{if(CRT.t==null)return;await phDel(CRT.t);$("#cn_msg").textContent="Photo retirée.";crtPrev();if(tab==="cartes")render()};
+  $("#cn_x").onclick=()=>{$("#dlgc").close();if(tab==="cartes")render()};
+  $("#cn_pdf").onclick=()=>{const e=crtElv(CRT.t);if(e)crtOnePdf(e,$("#cn_msg"))};
+  [["cn_nai","naissance"],["cn_lieu","lieuNaissance"],["cn_tel","tel"]].forEach(([i,k])=>{$("#"+i).oninput=()=>{const e=crtElv(CRT.t);if(!e)return;e[k]=$("#"+i).value.trim();save();clearTimeout(CRT.d);CRT.d=setTimeout(crtPrev,350)}});
+  ["cn_cam","cn_gal"].forEach(i=>$("#"+i).onchange=async ev=>{const f=ev.target.files[0];ev.target.value="";if(f)await crtSetPhoto(f)})}
+async function crtPrev(){const e=crtElv(CRT.t);if(!e)return;const k=++CRT.k,cv=await crtCard(e);if(k!==CRT.k)return;const im=$("#cn_img");if(im)im.src=cv.toDataURL("image/jpeg",.85)}
+async function crtSetPhoto(file){
+  const e=crtElv(CRT.t);if(!e)return;
+  try{await phPut(e.id,await crtPhotoFrom(file))}catch(x){const m=$("#cn_msg");if(m)m.textContent="Photo illisible : essayez une autre image.";return}
+  if(!$("#dlgc").open)await crtOpen(e.id);else{$("#cn_msg").textContent="Photo enregistrée.";crtPrev()}
+  if(tab==="cartes")render()}
+async function crtOpen(id){
+  crtEnsure();const e=crtElv(id);if(!e)return;CRT.t=e.id;
+  $("#cn_t").textContent=String(e.nom||"").toUpperCase()+" "+(e.prenom||"");
+  $("#cn_nai").value=e.naissance||"";$("#cn_lieu").value=e.lieuNaissance||"";$("#cn_tel").value=e.tel||"";$("#cn_msg").textContent="";
+  if(!$("#dlgc").open)$("#dlgc").showModal();crtPrev()}
+/* ---------- rubrique « Cartes scolaires » ---------- */
+ENT.cartes={h:"Cartes scolaires",lead:"Classes d’examen (3e, Première, Terminale) : touchez un élève, prenez sa photo, la carte se remplit toute seule.",need:()=>""};
+async function renderCartes(){
+  if(ENS){tab="menu";return render()}
+  crtEnsure();
+  const L=$("#list");L.classList.add("plain");
+  const cl=crtClasses();if(!cl.some(c=>c.classe===CRT.c))CRT.c=cl[0]?cl[0].classe:"";
+  const C=cl.find(c=>c.classe===CRT.c);
+  $("#tools").innerHTML=cl.length?`<div class="ntools"><select id="cc" aria-label="Classe">${cl.map(c=>`<option ${c.classe===CRT.c?"selected":""}>${esc(c.classe)}</option>`).join("")}</select><button type="button" class="btnline" id="cpa">Toutes les cartes de la classe (PDF)</button></div>`:"";
+  if(!cl.length){L.innerHTML='<li class="hint" style="padding-left:16px">Aucune classe d’examen pour le moment. Créez une classe de 3e, de Première ou de Terminale dans « Classes », puis revenez ici.</li>';return}
+  $("#cc").onchange=e=>{CRT.c=e.target.value;render()};$("#cpa").onclick=()=>crtClassPdf(C);
+  const els=listeRows(C),tk=++CRT.r,ph=await Promise.all(els.map(e=>phGet(e.id)));
+  if(tab!=="cartes"||tk!==CRT.r)return;
+  const nb=ph.filter(Boolean).length;
+  const th=(p)=>p?`<img src="${p}" alt="" style="width:44px;height:58px;object-fit:cover;border-radius:6px;border:1px solid var(--line);flex:none">`:`<span style="width:44px;height:58px;border-radius:6px;border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;font-size:22px;flex:none">📷</span>`;
+  L.innerHTML=`<li style="list-style:none;padding:6px 16px 10px"><div class="s"><b>${esc(C.classe)}</b> · ${els.length} élève(s) · ${nb} photo(s) prise(s)${els.length-nb?`, ${els.length-nb} à faire`:""}</div><div class="s" id="cmsg" role="status" style="margin-top:4px"></div></li>`+(els.length?els.map((e,i)=>{
+    const man=[!e.naissance&&"date de naissance",!e.lieuNaissance&&"lieu de naissance",!e.tel&&"téléphone"].filter(Boolean);
+    return`<li style="list-style:none;display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line)"><button type="button" data-cn="${esc(e.id)}" data-h="${ph[i]?1:0}" style="all:unset;display:flex;flex:1;align-items:center;gap:10px;cursor:pointer;min-width:0">${th(ph[i])}<span style="flex:1;min-width:0"><b>${esc(String(e.nom||"").toUpperCase())} ${esc(e.prenom||"")}</b><div class="s">${ph[i]?"Photo enregistrée":"Photo à prendre"}${man.length?" · à compléter : "+man.join(", "):""}</div></span></button><button type="button" class="btnline" data-cc="${esc(e.id)}" aria-label="Voir la carte" style="padding:6px 12px">🪪</button><button type="button" class="btnline" data-cp="${esc(e.id)}" aria-label="Prendre la photo" style="padding:6px 12px">📷</button></li>`}).join(""):'<li class="empty" style="padding-left:16px">Aucun élève dans cette classe.</li>');
+  /* toucher le nom : appareil photo directement si pas encore de photo, sinon la carte */
+  L.querySelectorAll("[data-cn]").forEach(b=>b.onclick=()=>{const id=b.dataset.cn;CRT.t=crtElv(id).id;if(b.dataset.h==="1")crtOpen(id);else $("#cn_cam").click()});
+  L.querySelectorAll("[data-cc]").forEach(b=>b.onclick=()=>crtOpen(b.dataset.cc));
+  L.querySelectorAll("[data-cp]").forEach(b=>b.onclick=()=>{CRT.t=crtElv(b.dataset.cp).id;$("#cn_cam").click()})}
+
 function renderListes(){
   const L=$("#list");L.classList.add("plain");
   const C=db.classes.find(c=>c.classe===lst.c),ms=C?db.matieres.filter(m=>m.niveau===C.niveau).map(m=>m.matiere):[];
@@ -2977,7 +3105,7 @@ $("#add").onclick=()=>openForm(null);
 $("#list").addEventListener("click",e=>{const b=e.target.closest("[data-fiche]");if(!b)return;e.preventDefault();const id=+b.dataset.fiche,ar=b.dataset.arch==="1";ficheGate(()=>ficheOpen(id,ar))});
 $("#list").onclick=e=>{const b=e.target.closest(".row");if(!b)return;if(selMode){const id=+b.dataset.id,y=scrollY;selIds.has(id)?selIds.delete(id):selIds.add(id);render();scrollTo(0,y)}else openForm(+b.dataset.id)};
 $("#back").onclick=()=>{const go=()=>{tab="menu";q="";fc="";render();scrollTo(0,0)};typeof commitNotes==="function"?commitNotes(go):go()};
-$("#nav").onclick=e=>{const b=e.target.closest("button");if(b){const dest=b.dataset.t;if(OUTPUT_TABS.has(dest)&&!requireLicensedOutput(({bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF"})[dest]))return;commitNotes(()=>{tab=dest;q="";fc="";render();scrollTo(0,0)})}};
+$("#nav").onclick=e=>{const b=e.target.closest("button");if(b){const dest=b.dataset.t;if(OUTPUT_TABS.has(dest)&&!requireLicensedOutput(({bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF",cartes:"les cartes scolaires"})[dest]))return;commitNotes(()=>{tab=dest;q="";fc="";render();scrollTo(0,0)})}};
 
 db=ENS?(()=>{try{const r=localStorage.getItem(LS);if(r)return unpackDb(JSON.parse(r))}catch(e){}return{classes:[],matieres:[],profs:[],eleves:[],notes:[],seq:1,etab:etabDef()}})():load();try{inscMig()}catch(e){}db.notes=db.notes||[];db.exams=db.exams||[];db.edt=db.edt||{refus:{},apm:{},jum:false,res:null};db.nat=db.nat||{};db.etab=db.etab||etabDef();
 if(!ENS)initialiserMatriculesExistants();if(!ENS&&ensureCodes())save();
@@ -3422,7 +3550,7 @@ var esc2=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){r
 var $$=function(s,r){return(r||document).querySelector(s)};
 
 /* ---------- navigation (mêmes règles que le menu et la barre du bas) ---------- */
-var LICLAB={bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF"};
+var LICLAB={bulletin:"les bulletins",stats:"les statistiques",examen:"les résultats d’examens",emploi:"les emplois du temps",listes:"les listes et documents PDF",cartes:"les cartes scolaires"};
 function go(dest,after){
   try{if(typeof OUTPUT_TABS!=="undefined"&&OUTPUT_TABS.has(dest)&&LICLAB[dest]&&!requireLicensedOutput(LICLAB[dest]))return}catch(e){}
   var run=function(){tab=dest;q="";fc="";render();scrollTo(0,0);if(after)setTimeout(after,40)};
@@ -3459,6 +3587,7 @@ function items(){
    {id:"exam",ic:"📝",t:"Examens blancs",s:"Notes, classement et examens nationaux",k:"examen examens blanc blancs bepc bac probatoire candidats classement national",run:function(){go("examen")}},
    {id:"edt",ic:"🗓️",t:"Emplois du temps",s:"Génération et PDF",k:"emploi emplois temps horaire planning generer edt cours",run:function(){go("emploi")}},
    {id:"listes",ic:"📋",t:"Listes de classe",s:"Liste nominative et fiches de relevé de notes",k:"liste listes classe fiche releve notes nominative pdf imprimer effectif",run:function(){go("listes")}},
+   {id:"cartes",ic:"🪪",t:"Cartes scolaires",s:"Photo et carte d’identité des classes d’examen",k:"carte cartes scolaire scolaires identite photo eleve examen 3e premiere terminale badge appareil photo",run:function(){go("cartes")}},
    {id:"cfg",ic:"🏫",t:"Configuration de l’établissement",s:"Nom, logo, directeur, accès",k:"configuration configurer parametre parametres reglage reglages etablissement ecole college lycee logo directeur proviseur ministere inspection direction telephone lieu informations acces licence",run:function(){go("accueil")}},
    {id:"lien",ic:"🔗",t:"Lien enseignant (saisie des notes à distance)",s:"Créer et partager le lien avec les enseignants",k:"lien liens enseignant enseignants professeur professeurs prof profs saisie distance partager envoyer whatsapp",run:function(){go("accueil",block("Saisie des notes à distance","#sy_l"))}},
    {id:"codes",ic:"🔢",t:"Codes des enseignants",s:"Code à 4 chiffres de chaque professeur",k:"code codes enseignant enseignants professeur professeurs prof 4 chiffres imprimer mot de passe",run:function(){go("accueil",block("Saisie des notes à distance","#sy_c"))}},
